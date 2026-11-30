@@ -114,6 +114,23 @@ The SDKs read only the current signer wire and client file formats:
   through ordinary `/sign`. `SigningFlowBounded1` (Go) and
   `SIGNING_FLOW_BOUNDED1` (TypeScript and Python) are gone, and `bounded1` is
   now an unknown flow, so an SDK refuses such a key before sending anything.
+- The `cosigned1` signing flow is replaced by `cosigned2`, with no aliases:
+  `SigningFlowCosigned1` (Go) and `SIGNING_FLOW_COSIGNED1` (TypeScript and
+  Python) are replaced by `SigningFlowCosigned2` / `SIGNING_FLOW_COSIGNED2`,
+  and `cosigned1` is refused up front as an unknown flow. Upgrade the signer
+  and SDKs in lockstep.
+- Component cosigner-need checks now take the account's `host.cosigner.required_on`:
+  `Component.NeedsCosigner()` is replaced by `NeedsCosignerFor(requiredOn)` in
+  Go, `needsCosignerFor(component, requiredOn)` in TypeScript, and
+  `needs_cosigner_for(required_on)` in Python (no aliases). In TypeScript,
+  `CosignedSignTarget.cosignerRequiredOn` is now a required field.
+- High-level send helpers (`SendPrepared` / `send_prepared` / `sendPrepared`)
+  route each transaction of a `cosigned2` account by path against
+  `host.cosigner.required_on`: paths outside `required_on` (such as `rekey_only`
+  spends and Corridor listed rekeys) sign directly through `/sign` and return
+  `Flow == ""` (`flow === ""` / `flow == ""`), while explicit cosigned helpers
+  (`SignPreparedCosignedGroup` / `sign_prepared_cosigned_group` /
+  `signPreparedCosignedGroup`) require at least one cosigned path.
 
 Package source files retain placeholder versions. The publish workflow derives
 the released Python and TypeScript package versions from the requested `vX.Y.Z`
