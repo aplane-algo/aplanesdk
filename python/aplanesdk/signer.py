@@ -8105,7 +8105,8 @@ class SignerClient:
             if key.signing_flow == "":
                 continue
             if key.signing_flow == SIGNING_FLOW_COSIGNED2:
-                flow = SIGNING_FLOW_COSIGNED2
+                if _cosigned_position_needs_cosigned_flow(key, item.transaction):
+                    flow = SIGNING_FLOW_COSIGNED2
                 continue
             if key.signing_flow == SIGNING_FLOW_ROTATING1:
                 raise UnsupportedGroupError(
@@ -9400,6 +9401,21 @@ def _request_bounded_primary_passthrough(
     return response, passthrough, request_id
 
 
+def _cosigned_position_needs_cosigned_flow(key: KeyInfo, txn: Any) -> bool:
+    """Whether a cosigned2 key's transaction requires the cosigned2 component flow.
+
+    Paths outside host.cosigner.required_on (rekey-only spends and Corridor
+    listed rekeys) sign directly through /sign; missing required_on fails closed
+    into cosigned2.
+    """
+    required_on = key.host.cosigner.required_on if (key.host and key.host.cosigner) else None
+    if not required_on:
+        return True
+    if _rekeys(txn):
+        return COMPONENT_PATH_SPENDING_REKEY in required_on
+    return COMPONENT_PATH_SPEND in required_on
+
+
 def sign_prepared_cosigned_group(
     *,
     user_client: SignerClient,
@@ -9463,7 +9479,7 @@ def sign_prepared_cosigned_group(
                 f"prepared transaction {index}: {item.auth_address} is not "
                 "available for signing"
             )
-        if key.signing_flow == SIGNING_FLOW_COSIGNED2:
+        if key.signing_flow == SIGNING_FLOW_COSIGNED2 and _cosigned_position_needs_cosigned_flow(key, item.transaction):
             resources = _require_lsig_resources(
                 _selected_prepared_resources(key, item.transaction),
                 f"prepared transaction {index}: host",
@@ -9503,7 +9519,7 @@ def sign_prepared_cosigned_group(
                 }
             )
             continue
-        if key.signing_flow != "":
+        if key.signing_flow not in ("", SIGNING_FLOW_COSIGNED2):
             raise ValueError(
                 f"prepared transaction {index}: signer key requires signing flow "
                 f"{key.signing_flow!r}, which this SDK does not support; upgrade the SDK"
@@ -9524,7 +9540,7 @@ def sign_prepared_cosigned_group(
             }
         )
     if not targets:
-        raise ValueError("prepared group has no cosigned targets")
+        raise ValueError("prepared group has no position that needs the cosigned flow; use send_prepared or /sign")
 
     def resolve_cosigner(target: Dict[str, Any]) -> tuple:
         return _resolve_cosigner_for_target(

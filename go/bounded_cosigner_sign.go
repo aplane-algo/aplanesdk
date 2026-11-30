@@ -13,6 +13,20 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
+// cosignedPositionNeedsCosignedFlow reports whether a cosigned2 key's
+// transaction requires the cosigned2 component flow. Paths outside
+// host.cosigner.required_on (rekey-only spends and Corridor listed rekeys)
+// sign directly through /sign; missing required_on fails closed into cosigned2.
+func cosignedPositionNeedsCosignedFlow(key *KeyInfo, txn *types.Transaction) bool {
+	if key.Host == nil || key.Host.Cosigner == nil || len(key.Host.Cosigner.RequiredOn) == 0 {
+		return true
+	}
+	if txn.RekeyTo.IsZero() {
+		return slices.Contains(key.Host.Cosigner.RequiredOn, ComponentPathSpend)
+	}
+	return slices.Contains(key.Host.Cosigner.RequiredOn, ComponentPathSpendingRekey)
+}
+
 // signPreparedCosignedGroup is the cosigned2 choreography behind
 // SignPreparedCosignedGroup, for a prepared group with one or more cosigned
 // targets.
@@ -60,8 +74,8 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 		key := &found
 		appCallInfo[i] = item.AppCallInfo
 
-		switch key.SigningFlow {
-		case SigningFlowCosigned2:
+		switch {
+		case key.SigningFlow == SigningFlowCosigned2 && cosignedPositionNeedsCosignedFlow(key, item.Transaction):
 			resources, err := selectedPreparedResources(key, item.Transaction)
 			if err != nil {
 				return nil, fmt.Errorf("prepared transaction %d: %w", i, err)
@@ -103,7 +117,7 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 				MaySkipCosigner:          maySkipCosigner,
 			})
 		default:
-			if key.SigningFlow != "" {
+			if key.SigningFlow != "" && key.SigningFlow != SigningFlowCosigned2 {
 				return nil, fmt.Errorf("prepared transaction %d: signer key requires signing flow %q, which this SDK does not support; upgrade the SDK", i, key.SigningFlow)
 			}
 			// The signer holds this position's key, so it is sent as the
@@ -126,7 +140,7 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 		}
 	}
 	if len(targets) == 0 {
-		return nil, fmt.Errorf("prepared group has no cosigned targets")
+		return nil, fmt.Errorf("prepared group has no position that needs the cosigned flow; use SendPrepared or /sign")
 	}
 	// Every cosigner a target is sure to need is found before anything is
 	// asked to sign, so a cosigner that cannot be found fails the call with

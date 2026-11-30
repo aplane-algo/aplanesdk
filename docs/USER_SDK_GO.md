@@ -1099,16 +1099,21 @@ the user signer rejects.
 
 A cosigned account's LogicSig contract is `plain1` on a plain host, or
 `bounded2` on a bounded account such as Corridor, and its online signing flow is
-`cosigned2`. These are separate compatibility dimensions. A cosigned account's
-spends and declared rekeys need the cosigner; a rekey to an address on its
-rekey-to list does not, and the signer's base component says which (`path`), so
-the helper asks the cosigner only for the targets that need it.
+`cosigned2`. These are separate compatibility dimensions. Which paths require
+the cosigner comes from `host.cosigner.required_on`: `SendPrepared` routes
+paths outside `required_on` (such as a rekey-only account's spend or a Corridor
+listed rekey) directly through `/sign` (returning `SendResult.Flow == ""`), and
+uses `cosigned2` for paths in `required_on` (where a listed rekey under
+`plus_cosigned` still skips the cosigner once the signer's base component
+reports `path: "listed_rekey"`).
 It checks a planned fee against the account's ceiling only on `bounded2`: a
 `plain1` account has none. Before any request it refuses an account whose
 contract it doesn't know, a `bounded2` account without a ceiling, and a `plain1`
 account that advertises one.
-`SignPreparedCosignedGroup` discovers the flow from signer inventory and performs
-the user-first sequence. With a client from `FromEnv` the cosigner comes from
+`SignPreparedCosignedGroup` takes only groups with at least one position whose
+path needs `cosigned2` (groups with only uncosigned paths use `SendPrepared` or
+`/sign`); it discovers the flow from signer inventory and performs the
+user-first sequence. With a client from `FromEnv` the cosigner comes from
 `endpoints.yaml`:
 
 ```go

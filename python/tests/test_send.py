@@ -334,6 +334,49 @@ def test_classify_send_routes_whole_group(fakes, first_flow, second_flow, want):
     assert client._classify_send(group) == (want, [])
 
 
+def test_classify_send_path_aware_cosigned_routing(fakes):
+    rekey_only_spend = fake_signer.payment(51, 55, amount=100)
+    rekey_only_rekey = fake_signer.payment(51, 51, amount=0)
+    rekey_only_rekey.rekey_to = fake_signer.test_address(56)
+    corridor_spend = fake_signer.payment(52, 55, amount=100)
+    corridor_rekey = fake_signer.payment(52, 52, amount=0)
+    corridor_rekey.rekey_to = fake_signer.test_address(56)
+    missing_meta = fake_signer.payment(53, 55, amount=100)
+
+    keys = [
+        key(
+            rekey_only_spend.sender,
+            SIGNING_FLOW_COSIGNED2,
+            host={"contract": "bounded2", "cosigner": {"required_on": ["spending_rekey"]}},
+        ),
+        key(
+            corridor_spend.sender,
+            SIGNING_FLOW_COSIGNED2,
+            host={"contract": "bounded2", "cosigner": {"required_on": ["spend"]}},
+        ),
+        key(
+            missing_meta.sender,
+            SIGNING_FLOW_COSIGNED2,
+            host={"contract": "bounded2", "cosigner": {}},
+        ),
+    ]
+    _, _, client = make(fakes, SendSigner(keys))
+
+    assert client._classify_send(prepared_for(rekey_only_spend)) == ("", [])
+    assert client._classify_send(prepared_for(rekey_only_rekey)) == (SIGNING_FLOW_COSIGNED2, [])
+    assert client._classify_send(prepared_for(corridor_spend)) == (SIGNING_FLOW_COSIGNED2, [])
+    assert client._classify_send(prepared_for(corridor_rekey)) == ("", [])
+    assert client._classify_send(prepared_for(missing_meta)) == (SIGNING_FLOW_COSIGNED2, [])
+    assert client._classify_send(
+        PreparedGroup(
+            [
+                PreparedTransaction(transaction=corridor_spend, auth_address=corridor_spend.sender),
+                PreparedTransaction(transaction=rekey_only_spend, auth_address=rekey_only_spend.sender),
+            ]
+        )
+    ) == (SIGNING_FLOW_COSIGNED2, [])
+
+
 def test_send_prepared_requires_algod_before_signer(fakes):
     txn = fake_signer.payment(41, 42)
     signer, _, client = make(fakes, SendSigner([ordinary_key(txn)]))

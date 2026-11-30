@@ -444,7 +444,9 @@ func (c *SignerClient) classifySend(ctx context.Context, group PreparedGroup) (f
 		switch key.SigningFlow {
 		case "":
 		case SigningFlowCosigned2:
-			flow = SigningFlowCosigned2
+			if cosignedPositionNeedsCosignedFlow(&key, item.Transaction) {
+				flow = SigningFlowCosigned2
+			}
 		case SigningFlowRotating1:
 			return "", nil, fmt.Errorf("prepared transaction %d: %w: it names rotating account %s as the auth address of another sender; a rotating account signs only its own transactions", i, ErrUnsupportedGroup, item.AuthAddress)
 		default:

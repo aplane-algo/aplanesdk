@@ -593,6 +593,12 @@ def test_bounded_inventory_projects_layer3_policy():
     assert corridor.host.cosigner.required_on == ["spend"]
     assert corridor.host.contract == "bounded2"
     assert corridor.host.rekey == "refused"
+    rekey_only = keys[2]
+    assert rekey_only.signing_flow == "cosigned2"
+    assert rekey_only.host.rekey == "spending_key"
+    assert rekey_only.host.cosigner.required_on == ["spending_rekey"]
+    assert rekey_only.logic_sig_resources.spend == LogicSigResourceUsage(5240, 1423, 20000)
+    assert rekey_only.logic_sig_resources.spending_rekey == LogicSigResourceUsage(5240, 2846, 20000)
 
     with patch.object(
         client.session,

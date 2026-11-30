@@ -821,10 +821,14 @@ The server assembles the complete signed transaction; the SDK returns the signed
 Witness keys enrolled as cosigners are public policy-signature selectors, not Algorand
 spending accounts. Do not use them as senders, receivers, auth addresses, or
 rekey targets. A cosigned account (signing flow `cosigned2`) embeds the cosigner
-public key and is assembled through `/sign/assemble`; ordinary `/sign` is not
-sufficient for its slots. Sign it with `sign_prepared_cosigned_group`, below. `request_components` and `request_assemble` are
-the low-level calls that helper makes, for applications that own the
-orchestration.
+public key and assembles paths listed in `host.cosigner.required_on` through
+`/sign/assemble`; ordinary `/sign` is not sufficient for cosigned paths (paths
+outside `required_on`, such as rekey-only spends and Corridor listed rekeys,
+route directly through `/sign`, with `SendResult.flow == ""`). Send with
+`send_prepared`, or sign groups that have at least one cosigned path with
+`sign_prepared_cosigned_group`, below. `request_components` and
+`request_assemble` are the low-level calls that helper makes, for applications
+that own the orchestration.
 
 ### Bounded Cosigner Accounts
 

@@ -185,6 +185,91 @@
         "cosigner_public_key": "11223344556677889900aabbccddeeff"
       },
       "valid_rekey_target": true
+    },
+    {
+      "address": "REKEYONLYADDR0000000000000000000000000000000000000000000",
+      "public_key_hex": "aabbccddeeff00112233445566778899",
+      "key_type": "aplane.falcon1024.v1",
+      "authorization_kind": "logic_sig",
+      "signing_flow": "cosigned2",
+      "cosigner_component_key_type": "aplane.witness-falcon1024.v1",
+      "logic_sig_resources": {
+        "spend": {
+          "program_bytes": 5240,
+          "argument_bytes": 1423,
+          "max_opcode_cost": 20000
+        },
+        "spending_rekey": {
+          "program_bytes": 5240,
+          "argument_bytes": 2846,
+          "max_opcode_cost": 20000
+        },
+        "listed_rekey": {
+          "program_bytes": 5240,
+          "argument_bytes": 1423,
+          "max_opcode_cost": 20000
+        }
+      },
+      "host": {
+        "contract": "bounded2",
+        "base_signature_arg_layout": {
+          "count": 1,
+          "max_sizes": [
+            1423
+          ]
+        },
+        "rekey": "spending_key",
+        "cosigner": {
+          "contract": "cosigner1",
+          "component_key_type": "aplane.witness-falcon1024.v1",
+          "public_key_hex": "11223344556677889900aabbccddeeff",
+          "component_key_id": "cosigner:falcon1024:EXAMPLE",
+          "signature_max_size": 1423,
+          "required_on": [
+            "spending_rekey"
+          ]
+        },
+        "runtime_args": [],
+        "derived_args": [],
+        "argument_layout": [
+          {
+            "index": 0,
+            "name": "base_signature_0",
+            "source": "base_signature",
+            "max_size": 1423,
+            "paths": {
+              "spend": "required",
+              "spending_rekey": "required",
+              "listed_rekey": "required"
+            }
+          },
+          {
+            "index": 1,
+            "name": "cosigner_signature",
+            "source": "cosigner",
+            "max_size": 1423,
+            "paths": {
+              "spend": "forbidden",
+              "spending_rekey": "required",
+              "listed_rekey": "forbidden"
+            }
+          }
+        ],
+        "bounds": {
+          "spend_effects": [
+            "pay",
+            "axfer",
+            "asset_opt_in"
+          ],
+          "max_fee": 10000,
+          "layer3_policy": "fixed_allowlist"
+        }
+      },
+      "parameters": {
+        "recipients": "ADDR1,ADDR2",
+        "cosigner_public_key": "11223344556677889900aabbccddeeff"
+      },
+      "valid_rekey_target": true
     }
   ]
 }

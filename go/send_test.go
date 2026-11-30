@@ -500,6 +500,56 @@ func TestClassifySendRoutesWholeGroup(t *testing.T) {
 	}
 }
 
+func TestClassifySendPathAwareCosignedRouting(t *testing.T) {
+	rekeyTarget := verifyTestPayment(t, 56, 56, 0).Sender
+	rekeyOnly := verifyTestPayment(t, 51, 55, 100)
+	rekeyOnlyRekey := verifyTestPayment(t, 51, 51, 0)
+	rekeyOnlyRekey.RekeyTo = rekeyTarget
+	corridor := verifyTestPayment(t, 52, 55, 100)
+	corridorRekey := verifyTestPayment(t, 52, 52, 0)
+	corridorRekey.RekeyTo = rekeyTarget
+	missingMeta := verifyTestPayment(t, 53, 55, 100)
+
+	keys := []KeyInfo{
+		{
+			Address: rekeyOnly.Sender.String(), SigningFlow: SigningFlowCosigned2,
+			Host: &HostInfo{Contract: HostContractBounded2, Cosigner: &HostCosignerInfo{RequiredOn: []string{ComponentPathSpendingRekey}}},
+		},
+		{
+			Address: corridor.Sender.String(), SigningFlow: SigningFlowCosigned2,
+			Host: &HostInfo{Contract: HostContractBounded2, Cosigner: &HostCosignerInfo{RequiredOn: []string{ComponentPathSpend}}},
+		},
+		{
+			Address: missingMeta.Sender.String(), SigningFlow: SigningFlowCosigned2,
+			Host: &HostInfo{Contract: HostContractBounded2, Cosigner: &HostCosignerInfo{}},
+		},
+	}
+
+	for _, tc := range []struct {
+		name  string
+		group PreparedGroup
+		want  string
+	}{
+		{"rekey_only spend routes to /sign", preparedFor(rekeyOnly), ""},
+		{"rekey_only rekey routes to cosigned2", preparedFor(rekeyOnlyRekey), SigningFlowCosigned2},
+		{"Corridor spend routes to cosigned2", preparedFor(corridor), SigningFlowCosigned2},
+		{"Corridor listed rekey routes to /sign", preparedFor(corridorRekey), ""},
+		{"missing required_on fails closed to cosigned2", preparedFor(missingMeta), SigningFlowCosigned2},
+		{"mixed Corridor spend + rekey_only spend routes to cosigned2", NewPreparedGroup(
+			PreparedTransaction{Transaction: &corridor, AuthAddress: corridor.Sender.String()},
+			PreparedTransaction{Transaction: &rekeyOnly, AuthAddress: rekeyOnly.Sender.String()},
+		), SigningFlowCosigned2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, _ := newSendFixture(t, &sendSigner{keys: keys}, &sendAlgod{})
+			flow, _, err := client.classifySend(context.Background(), tc.group)
+			if err != nil || flow != tc.want {
+				t.Fatalf("classifySend() = %q, %v; want %q", flow, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestSendPreparedRequiresAlgodBeforeSigner(t *testing.T) {
 	txn := verifyTestPayment(t, 41, 42, 1)
 	signer := &sendSigner{keys: []KeyInfo{ordinaryKey(txn)}}

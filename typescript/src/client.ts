@@ -349,6 +349,26 @@ function setsRekeyTo(txn: Transaction | null | undefined): boolean {
 }
 
 /**
+ * Whether a cosigned2 key's transaction requires the cosigned2 component flow.
+ * Paths outside host.cosigner.required_on (rekey-only spends and Corridor
+ * listed rekeys) sign directly through /sign; missing required_on fails closed
+ * into cosigned2.
+ */
+function cosignedPositionNeedsCosignedFlow(
+  key: KeyInfo,
+  txn: Transaction | null | undefined,
+): boolean {
+  const requiredOn = key.host?.cosigner?.requiredOn;
+  if (!requiredOn || requiredOn.length === 0) {
+    return true;
+  }
+  if (setsRekeyTo(txn)) {
+    return requiredOn.includes(COMPONENT_PATH_SPENDING_REKEY);
+  }
+  return requiredOn.includes(COMPONENT_PATH_SPEND);
+}
+
+/**
  * Whether a cosigned target may skip the cosigner (a rekey of an account with
  * a rekey list, or a path outside host.cosigner.required_on). Only the base
  * component answer says whether the cosigner is needed.
@@ -609,7 +629,7 @@ export async function signPreparedCosignedGroup(
         `prepared transaction ${index}: ${item.authAddress} is not available for signing`,
       );
     }
-    if (key.signingFlow === SIGNING_FLOW_COSIGNED2) {
+    if (key.signingFlow === SIGNING_FLOW_COSIGNED2 && cosignedPositionNeedsCosignedFlow(key, item.transaction)) {
       const requiredResources = requireLogicSigResources(
         selectedPreparedResources(key, item.transaction),
         `prepared transaction ${index}: host`,
@@ -643,7 +663,7 @@ export async function signPreparedCosignedGroup(
       });
       continue;
     }
-    if (key.signingFlow) {
+    if (key.signingFlow && key.signingFlow !== SIGNING_FLOW_COSIGNED2) {
       throw new SignerError(
         `prepared transaction ${index}: signer key requires signing flow "${key.signingFlow}", which this SDK does not support; upgrade the SDK`,
       );
@@ -663,7 +683,7 @@ export async function signPreparedCosignedGroup(
     });
   }
   if (targets.length === 0) {
-    throw new SignerError("prepared group has no cosigned targets");
+    throw new SignerError("prepared group has no position that needs the cosigned flow; use sendPrepared or /sign");
   }
 
   // A target that is sure to need the cosigner whatever the signer answers has
@@ -5018,7 +5038,9 @@ export class SignerClient {
         case "":
           break;
         case SIGNING_FLOW_COSIGNED2:
-          flow = SIGNING_FLOW_COSIGNED2;
+          if (cosignedPositionNeedsCosignedFlow(key, item.transaction)) {
+            flow = SIGNING_FLOW_COSIGNED2;
+          }
           break;
         case SIGNING_FLOW_ROTATING1:
           throw new UnsupportedGroupError(
