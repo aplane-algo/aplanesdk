@@ -120,10 +120,13 @@ The SDKs read only the current signer wire and client file formats:
   and `cosigned1` is refused up front as an unknown flow. Upgrade the signer
   and SDKs in lockstep.
 - Component cosigner-need checks now take the account's `host.cosigner.required_on`:
-  `Component.NeedsCosigner()` is replaced by `NeedsCosignerFor(requiredOn)` in
-  Go, `needsCosignerFor(component, requiredOn)` in TypeScript, and
-  `needs_cosigner_for(required_on)` in Python (no aliases). In TypeScript,
-  `CosignedSignTarget.cosignerRequiredOn` is now a required field.
+  `Component.NeedsCosigner()` is replaced by
+  `Component.NeedsCosignerFor(requiredOn)` in Go,
+  `componentNeedsCosigner(component)` by
+  `componentNeedsCosignerFor(component, requiredOn)` in TypeScript, and
+  `component_needs_cosigner(component)` by
+  `component_needs_cosigner_for(component, required_on)` in Python (no aliases).
+  In TypeScript, `CosignedSignTarget.cosignerRequiredOn` is now a required field.
 - High-level send helpers (`SendPrepared` / `send_prepared` / `sendPrepared`)
   route each transaction of a `cosigned2` account by path against
   `host.cosigner.required_on`: paths outside `required_on` (such as `rekey_only`

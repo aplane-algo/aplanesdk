@@ -61,9 +61,9 @@ type cosignedSignTarget struct {
 	CosignerRequiredOn       []string
 	LogicSigResources        *LogicSigResourceUsage
 	AppCallInfo              *AppCallInfo
-	// MaySkipCosigner says the position may take an uncosigned path (a rekey
-	// of an account with a rekey-to list, or a path outside required_on); only
-	// its base component says whether the cosigner is needed.
+	// MaySkipCosigner says the position may take the listed rekey path without
+	// a cosigner (a rekey of an account with a rekey-to list); only its base
+	// component says whether the cosigner is needed.
 	MaySkipCosigner bool
 }
 

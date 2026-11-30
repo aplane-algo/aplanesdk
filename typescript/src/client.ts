@@ -370,18 +370,14 @@ function cosignedPositionNeedsCosignedFlow(
 
 /**
  * Whether a cosigned target may skip the cosigner (a rekey of an account with
- * a rekey list, or a path outside host.cosigner.required_on). Only the base
- * component answer says whether the cosigner is needed.
+ * a rekey list). Only the base component answer says whether the cosigner is
+ * needed.
  */
 function maySkipCosigner(
   key: KeyInfo | undefined,
   txn: Transaction | null | undefined,
-  requiredOn: readonly string[],
 ): boolean {
-  if (setsRekeyTo(txn)) {
-    return key?.host?.rekeyList !== undefined || !requiredOn.includes(COMPONENT_PATH_SPENDING_REKEY);
-  }
-  return !requiredOn.includes(COMPONENT_PATH_SPEND);
+  return setsRekeyTo(txn) && key?.host?.rekeyList !== undefined;
 }
 
 /** Order targets by the witness key they need: key type, then lowercase public key hex. */
@@ -689,14 +685,13 @@ export async function signPreparedCosignedGroup(
   // A target that is sure to need the cosigner whatever the signer answers has
   // its cosigner found now, before the group is planned and before any
   // approval-bearing request: a resolver that fails leaves nothing signed.
-  // They are resolved in the order of the witness key each needs. A target
-  // that may skip the cosigner (a rekey on an account with a rekey list, or a
-  // path outside host.cosigner.required_on) is resolved only once its base
-  // component says it needs the cosigner: an uncosigned path needs none, and
-  // must work with no cosigner configured or reachable.
+  // They are resolved in the order of the witness key each needs. A rekey on
+  // an account with a rekey list is resolved only once its base component says
+  // it needs the cosigner: a listed rekey needs none, and must work with no
+  // cosigner configured or reachable.
   const cosigners = new Map<number, CosignedCosignerResolution>();
   for (const target of [...targets].sort(byRequiredWitnessKey)) {
-    if (maySkipCosigner(targetKeys.get(target.targetIndex), prepared[target.targetIndex].transaction, target.cosignerRequiredOn)) continue;
+    if (maySkipCosigner(targetKeys.get(target.targetIndex), prepared[target.targetIndex].transaction)) continue;
     cosigners.set(target.targetIndex, await resolveCosignerForTarget(target, options));
   }
 
