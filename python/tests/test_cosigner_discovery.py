@@ -898,7 +898,7 @@ class TestCosignedFlow:
 
 def _cosigned_key(address, public_key_hex):
     from aplanesdk import (
-        SIGNING_FLOW_COSIGNED1,
+        SIGNING_FLOW_COSIGNED2,
         HostInfo,
         HostCosignerInfo,
         HostSignatureArgLayout,
@@ -910,7 +910,7 @@ def _cosigned_key(address, public_key_hex):
     return KeyInfo(
         address=address,
         key_type="aplane.falcon1024.v1",
-        signing_flow=SIGNING_FLOW_COSIGNED1,
+        signing_flow=SIGNING_FLOW_COSIGNED2,
         cosigner_component_key_type=WITNESS,
         logic_sig_resources=LogicSigResourceProfile(spend=LogicSigResourceUsage(5308, 3358, 20000)),
         host=HostInfo(
@@ -921,7 +921,10 @@ def _cosigned_key(address, public_key_hex):
             derived_args=[],
             argument_layout=[],
             cosigner=HostCosignerInfo(
-                contract="cosigner1", component_key_type=WITNESS, public_key_hex=public_key_hex
+                contract="cosigner1",
+                component_key_type=WITNESS,
+                public_key_hex=public_key_hex,
+                required_on=["spend"],
             ),
         ),
     )

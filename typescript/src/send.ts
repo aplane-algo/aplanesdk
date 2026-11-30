@@ -112,7 +112,7 @@ export interface RotatingSendDetails {
 export interface SendResult {
   /**
    * The signing flow the group took: "" for the ordinary /sign flow,
-   * "cosigned1" or "rotating1".
+   * "cosigned2" or "rotating1".
    */
   flow: string;
   /**

@@ -15,7 +15,7 @@ import { DUMMY_OPCODE_COST, DUMMY_PROGRAM } from "../src/verify.js";
 import {
   ErrorCodes,
   KEY_TYPE_WITNESS_FALCON1024,
-  SIGNING_FLOW_COSIGNED1,
+  SIGNING_FLOW_COSIGNED2,
   type HostInfo,
 } from "../src/types.js";
 import {
@@ -2040,7 +2040,7 @@ describe("SignerClient", () => {
         address: cosigned,
         publicKeyHex: "",
         keyType: "aplane.falcon1024.v1",
-        signingFlow: SIGNING_FLOW_COSIGNED1,
+        signingFlow: SIGNING_FLOW_COSIGNED2,
         cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
         logicSigResources: {
           spend: { programBytes: 1612, argumentBytes: 1423, maxOpcodeCost: 20000 },
@@ -2158,7 +2158,7 @@ describe("SignerClient", () => {
               address: bounded,
               publicKeyHex: "",
               keyType: "aplane.falcon1024.v1",
-              signingFlow: SIGNING_FLOW_COSIGNED1,
+              signingFlow: SIGNING_FLOW_COSIGNED2,
               cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
               logicSigResources: {
                 spend: { programBytes: 5308, argumentBytes: 3358, maxOpcodeCost: 20000 },
@@ -2220,7 +2220,7 @@ describe("SignerClient", () => {
         address,
         publicKeyHex: "",
         keyType: "aplane.falcon1024.v1",
-        signingFlow: SIGNING_FLOW_COSIGNED1,
+        signingFlow: SIGNING_FLOW_COSIGNED2,
         cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
         logicSigResources: {
           spend: { programBytes: 5308, argumentBytes: 3358, maxOpcodeCost: 20000 },
@@ -2454,7 +2454,7 @@ describe("SignerClient", () => {
               address: bounded,
               publicKeyHex: "",
               keyType: "aplane.falcon1024.v1",
-              signingFlow: SIGNING_FLOW_COSIGNED1,
+              signingFlow: SIGNING_FLOW_COSIGNED2,
               cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
               logicSigResources: {
                 spend: { programBytes: 5308, argumentBytes: 3358, maxOpcodeCost: 20000 },
@@ -2708,7 +2708,7 @@ describe("SignerClient", () => {
                   address: bounded,
                   publicKeyHex: "",
                   keyType: "aplane.falcon1024.v1",
-                  signingFlow: SIGNING_FLOW_COSIGNED1,
+                  signingFlow: SIGNING_FLOW_COSIGNED2,
                   cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                   logicSigResources: profiles,
                   isGenericLsig: false,
@@ -2921,7 +2921,7 @@ describe("SignerClient", () => {
                 address: bounded,
                 publicKeyHex: "",
                 keyType: "aplane.falcon1024.v1",
-                signingFlow: SIGNING_FLOW_COSIGNED1,
+                signingFlow: SIGNING_FLOW_COSIGNED2,
                 cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                 logicSigResources: {
                   spend: { programBytes: 5308, argumentBytes: 3358, maxOpcodeCost: 20000 },
@@ -3091,7 +3091,7 @@ describe("SignerClient", () => {
                 publicKeyHex: "",
                 keyType: "aplane.falcon1024.v1",
                 authorizationKind: "logic_sig",
-                signingFlow: SIGNING_FLOW_COSIGNED1,
+                signingFlow: SIGNING_FLOW_COSIGNED2,
                 cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                 isGenericLsig: false,
                 logicSigResources: {
@@ -3187,6 +3187,64 @@ describe("SignerClient", () => {
           },
         }),
         /signing flow "cosigner2"/,
+      );
+    });
+
+    it("rejects a cosigned account missing host cosigner required_on", async () => {
+      const cosigned = testAddress(1);
+      const receiver = testAddress(2);
+      const user = new SignerClient("http://localhost:11270");
+      const txn = algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+        sender: cosigned,
+        receiver,
+        amount: 1000n,
+        suggestedParams: {
+          fee: 1000n,
+          minFee: 1000n,
+          firstValid: 1n,
+          lastValid: 100n,
+          genesisHash: new Uint8Array(32),
+          genesisID: "testnet-v1",
+          flatFee: true,
+        },
+      });
+
+      await assert.rejects(
+        signCosignedWithHeldKeys({
+          userClient: user,
+          preparedGroup: {
+            transactions: [
+              held({
+                transaction: txn,
+                authAddress: cosigned,
+              }, {
+                address: cosigned,
+                publicKeyHex: "",
+                keyType: "aplane.falcon1024.v1",
+                signingFlow: SIGNING_FLOW_COSIGNED2,
+                cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+                logicSigResources: {
+                  spend: { programBytes: 1612, argumentBytes: 1423, maxOpcodeCost: 20000 },
+                },
+                host: {
+                  contract: "plain1",
+                  baseSignatureArgLayout: { count: 1, maxSizes: [1280] },
+                  rekey: "refused",
+                  runtimeArgs: [],
+                  derivedArgs: [],
+                  argumentLayout: [],
+                  cosigner: {
+                    contract: "cosigner1",
+                    componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+                    publicKeyHex: "aabb",
+                  },
+                },
+                isGenericLsig: false,
+              }),
+            ],
+          },
+        }),
+        /host cosigner required_on metadata is required/,
       );
     });
   });

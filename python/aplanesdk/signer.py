@@ -58,7 +58,7 @@ import threading
 import time
 import weakref
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
-from typing import Optional, Dict, List, Any, Callable, Mapping, cast
+from typing import Optional, Dict, List, Any, Callable, Mapping, Sequence, cast
 from urllib.parse import urlparse
 
 from algosdk import abi, constants, encoding, transaction
@@ -136,9 +136,9 @@ AUTHORIZATION_KIND_LOGIC_SIG = "logic_sig"
 # signing_flow means the ordinary /sign path.
 #
 # The cosigned account choreography: a target may be a spend or a rekey, and each
-# base component names the path the signer classified. A listed rekey takes no
-# cosigner component. It replaces bounded-cosigner1, which carried spends only.
-SIGNING_FLOW_COSIGNED1 = "cosigned1"
+# base component names the path the signer classified; whether that path needs
+# a cosigner component comes from the account's host.cosigner.required_on.
+SIGNING_FLOW_COSIGNED2 = "cosigned2"
 
 # Host contracts this SDK signs for: a bounded host, with bounds and so a
 # fee ceiling, and a plain host, which has none.
@@ -1424,8 +1424,8 @@ class KeyInfo:
     # Account authorization envelope; empty when the signer does not report it
     # or the key is not a spending account. Never infer ed25519 from empty.
     authorization_kind: str = ""
-    signing_flow: str = ""  # Signing choreography label (e.g. "cosigned1"); empty = plain /sign
-    cosigner_component_key_type: str = ""  # Cosigner component key type for signing flow "cosigned1"
+    signing_flow: str = ""  # Signing choreography label (e.g. "cosigned2"); empty = plain /sign
+    cosigner_component_key_type: str = ""  # Cosigner component key type for signing flow "cosigned2"
     logic_sig_resources: Optional[LogicSigResourceProfile] = None
     is_generic_lsig: bool = False
     is_witness_key: bool = False
@@ -1533,7 +1533,7 @@ class KeyTypeInfo:
     mnemonic_word_count: int = 0
     mnemonic_import: bool = False
     mnemonic_scheme: str = ""
-    signing_flow: str = ""  # Signing choreography label (e.g. "cosigned1"); empty = plain /sign
+    signing_flow: str = ""  # Signing choreography label (e.g. "cosigned2"); empty = plain /sign
     # The cosigner key types an account of this type can take: one for a fixed
     # bounded type, every supported one for a per-key-contract type. Each account
     # names its own on /keys (KeyInfo.cosigner_component_key_type).
@@ -1737,17 +1737,18 @@ class SimulationResult:
 
 COMPONENT_TARGET_KIND_COSIGNER = "cosigner"
 COMPONENT_TARGET_KIND_BASE = "base"
-# Base component paths: the path the signer classified a target on. A
-# listed rekey takes no cosigner component; every other path does.
+# Base component paths: the path the signer classified a target on. Whether a
+# path takes a cosigner component comes from host.cosigner.required_on.
 COMPONENT_PATH_SPEND = "spend"
 COMPONENT_PATH_SPENDING_REKEY = "spending_rekey"
 COMPONENT_PATH_LISTED_REKEY = "listed_rekey"
 COMPONENT_PATHS = (COMPONENT_PATH_SPEND, COMPONENT_PATH_SPENDING_REKEY, COMPONENT_PATH_LISTED_REKEY)
 
 
-def component_needs_cosigner(component: Dict[str, Any]) -> bool:
-    """Whether a base component's path takes a cosigner component."""
-    return component.get("path") != COMPONENT_PATH_LISTED_REKEY
+def component_needs_cosigner_for(component: Dict[str, Any], required_on: Sequence[str]) -> bool:
+    """Whether a base component's path takes a cosigner component under required_on."""
+    path = component.get("path")
+    return isinstance(path, str) and path in required_on
 
 
 @dataclass
@@ -1925,7 +1926,7 @@ class SendResult:
     signed bytes, after they were checked against the request."""
 
     # The signing flow the group took: "" for the ordinary /sign flow,
-    # SIGNING_FLOW_COSIGNED1 or SIGNING_FLOW_ROTATING1.
+    # SIGNING_FLOW_COSIGNED2 or SIGNING_FLOW_ROTATING1.
     flow: str = ""
     # The exact group submitted, in order, each entry the raw msgpack bytes
     # of one signed transaction. The first original_count entries are the
@@ -4241,7 +4242,7 @@ def _rekey_target_flow_check(rekey_to: str, flow: str) -> None:
     SDK does not know is refused too, so a future flow fails closed here
     rather than at the signer.
     """
-    if flow in ("", SIGNING_FLOW_COSIGNED1):
+    if flow in ("", SIGNING_FLOW_COSIGNED2):
         return
     if flow == SIGNING_FLOW_ROTATING1:
         raise SignerError(
@@ -7979,7 +7980,7 @@ class SignerClient:
             error=ValueError,
         )
         result = SendResult(flow=flow, original_count=len(group.transactions))
-        if flow == SIGNING_FLOW_COSIGNED1:
+        if flow == SIGNING_FLOW_COSIGNED2:
             try:
                 signed = sign_prepared_cosigned_group(
                     user_client=self,
@@ -8103,8 +8104,8 @@ class SignerClient:
                 )
             if key.signing_flow == "":
                 continue
-            if key.signing_flow == SIGNING_FLOW_COSIGNED1:
-                flow = SIGNING_FLOW_COSIGNED1
+            if key.signing_flow == SIGNING_FLOW_COSIGNED2:
+                flow = SIGNING_FLOW_COSIGNED2
                 continue
             if key.signing_flow == SIGNING_FLOW_ROTATING1:
                 raise UnsupportedGroupError(
@@ -9410,7 +9411,7 @@ def sign_prepared_cosigned_group(
 ) -> CosignedSignResult:
     """
     Canonicalize a prepared group locally, classify cosigned and primary slots,
-    then sign and assemble it through cosigned component endpoints (cosigned1).
+    then sign and assemble it through cosigned component endpoints (cosigned2).
 
     The signer /plan endpoint owns canonical group sizing, dummy insertion,
     and authorization-fee pooling before component signatures are collected.
@@ -9438,7 +9439,7 @@ def sign_prepared_cosigned_group(
     target_resources: Dict[int, Optional[LogicSigResourceUsage]] = {}
     target_keys: Dict[int, KeyInfo] = {}
     target_max_fees: Dict[int, int] = {}
-    may_take_listed_path: set = set()
+    may_skip_cosigner: set = set()
     # One read of the signer's keys for the whole call, refreshed when the
     # signer's keyset revision has changed: the lookup the prepare helpers make.
     signer_keys = user_client.list_keys_if_keyset_changed()
@@ -9462,7 +9463,7 @@ def sign_prepared_cosigned_group(
                 f"prepared transaction {index}: {item.auth_address} is not "
                 "available for signing"
             )
-        if key.signing_flow == SIGNING_FLOW_COSIGNED1:
+        if key.signing_flow == SIGNING_FLOW_COSIGNED2:
             resources = _require_lsig_resources(
                 _selected_prepared_resources(key, item.transaction),
                 f"prepared transaction {index}: host",
@@ -9474,20 +9475,29 @@ def sign_prepared_cosigned_group(
                 raise ValueError(
                     f"prepared transaction {index}: host metadata is required"
                 )
+            required_on = list(key.host.cosigner.required_on) if (key.host.cosigner and key.host.cosigner.required_on) else []
+            if not required_on:
+                raise ValueError(
+                    f"prepared transaction {index}: host cosigner required_on metadata is required"
+                )
             ceiling = _bounded_fee_ceiling(key.host)
             if ceiling is not None:
                 target_max_fees[index] = ceiling
-            # Only a rekey of an account with a rekey list can take the listed
-            # path, which needs no cosigner; whether it does, only the signer's
-            # base component says.
-            if _rekeys(item.transaction) and key.host.rekey_list is not None:
-                may_take_listed_path.add(index)
+            # A rekey of an account with a rekey list, or any transaction whose
+            # path is outside required_on, may take an uncosigned path; only the
+            # signer's base component says whether the cosigner is needed.
+            if (
+                (_rekeys(item.transaction) and (key.host.rekey_list is not None or COMPONENT_PATH_SPENDING_REKEY not in required_on))
+                or (not _rekeys(item.transaction) and COMPONENT_PATH_SPEND not in required_on)
+            ):
+                may_skip_cosigner.add(index)
             targets.append(
                 {
                     "target_index": index,
                     "cosigned_account": item.auth_address,
                     "cosigner_public_key_hex": _bounded_cosigner_public_key(key),
                     "cosigner_component_key_type": _bounded_cosigner_component_key_type(key),
+                    "cosigner_required_on": required_on,
                     "logic_sig_resources": resources,
                     "app_call_info": item.app_call_info,
                 }
@@ -9521,13 +9531,15 @@ def sign_prepared_cosigned_group(
             target, cosigner_client, cosigner_component_key, cosigner_resolver, user_client
         )
 
-    # Every target that cannot take the listed path needs its cosigner, so
-    # it is resolved now, before anything is asked to sign: a failure is then
-    # a plain error with nothing signed. What the resolver raises is its own
-    # error, never an unknown outcome, so it passes as it is.
+    # Every target that is sure to need its cosigner is resolved now, before
+    # anything is asked to sign: a failure is then a plain error with nothing
+    # signed. Targets that may take an uncosigned path (listed rekey or a path
+    # outside required_on) are resolved only once their base component says
+    # they need the cosigner. What the resolver raises is its own error, never
+    # an unknown outcome, so it passes as it is.
     cosigners: Dict[int, tuple] = {}
     for up_front in _cosigner_resolution_order(
-        [target for target in targets if target["target_index"] not in may_take_listed_path]
+        [target for target in targets if target["target_index"] not in may_skip_cosigner]
     ):
         cosigners[up_front["target_index"]] = resolve_cosigner(up_front)
 
@@ -9638,13 +9650,13 @@ def sign_prepared_cosigned_group(
             target
             for target in targets
             if target["target_index"] not in cosigners
-            and component_needs_cosigner(components[target["target_index"]])
+            and component_needs_cosigner_for(components[target["target_index"]], target["cosigner_required_on"])
         ]
     ):
         cosigners[late["target_index"]] = resolve_cosigner(late)
     cosigner_groups: Dict[tuple, Dict[str, Any]] = {}
     for target in targets:
-        if not component_needs_cosigner(components[target["target_index"]]):
+        if not component_needs_cosigner_for(components[target["target_index"]], target["cosigner_required_on"]):
             continue
         client, component_key = cosigners[target["target_index"]]
         group_key = (id(client), component_key)
@@ -9695,7 +9707,7 @@ def sign_prepared_cosigned_group(
             index = target["target_index"]
             component = components[index]
             cosigner = {"signature": "", "request_id": ""}
-            if component_needs_cosigner(component):
+            if component_needs_cosigner_for(component, target["cosigner_required_on"]):
                 found = cosigner_signatures.get(index)
                 if found is None:
                     raise SignerError(f"missing cosigner component signature for target {index}")

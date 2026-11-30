@@ -5,7 +5,7 @@
       "public_key_hex": "00112233445566778899aabbccddeeff",
       "key_type": "aplane.falcon1024.v1",
       "authorization_kind": "logic_sig",
-      "signing_flow": "cosigned1",
+      "signing_flow": "cosigned2",
       "cosigner_component_key_type": "aplane.witness-falcon1024.v1",
       "logic_sig_resources": {
         "spend": {

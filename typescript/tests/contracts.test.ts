@@ -8,7 +8,13 @@ import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
 import { SignerClient } from "../src/client.js";
-import { ErrorCodes } from "../src/types.js";
+import {
+  COMPONENT_PATH_LISTED_REKEY,
+  COMPONENT_PATH_SPEND,
+  COMPONENT_PATH_SPENDING_REKEY,
+  componentNeedsCosignerFor,
+  ErrorCodes,
+} from "../src/types.js";
 import { fakePayment, signedHex, signerFetch } from "./fakeSigner.js";
 import type {
   CancelSignResponse,
@@ -637,7 +643,7 @@ describe("signer API contract fixtures", () => {
     });
     assert.equal(key.logicSigResources?.listedRekey?.argumentBytes, 1423);
     const corridor = keys[1];
-    assert.equal(corridor.signingFlow, "cosigned1");
+    assert.equal(corridor.signingFlow, "cosigned2");
     assert.equal(corridor.cosignerComponentKeyType, "aplane.witness-falcon1024.v1");
     assert.ok(corridor.host?.cosigner?.publicKeyHex);
     assert.ok(corridor.host?.cosigner?.componentKeyId);
@@ -656,7 +662,7 @@ describe("signer API contract fixtures", () => {
     assert.equal(keyType.host?.contract, "bounded2");
     assert.equal(keyType.host?.rekey, "refused");
     const corridorType = keyTypes[1];
-    assert.equal(corridorType.signingFlow, "cosigned1");
+    assert.equal(corridorType.signingFlow, "cosigned2");
     assert.equal(corridorType.perKeyContract, undefined);
     assert.deepEqual(corridorType.cosignerComponentKeyTypes, ["aplane.witness-falcon1024.v1"]);
     assert.deepEqual(corridorType.host?.cosigner?.requiredOn, ["spend"]);
@@ -675,6 +681,20 @@ describe("signer API contract fixtures", () => {
       "aplane.witness-falcon1024.v1",
       "aplane.witness-ed25519.v1",
     ]);
+  });
+
+  it("componentNeedsCosignerFor follows required_on", () => {
+    const base = { target_index: 0, kind: "base" as const, signature_scheme: "aplane.falcon1024.v1" };
+    assert.equal(componentNeedsCosignerFor({ ...base, path: COMPONENT_PATH_SPEND }, [COMPONENT_PATH_SPEND, COMPONENT_PATH_SPENDING_REKEY]), true);
+    assert.equal(componentNeedsCosignerFor({ ...base, path: COMPONENT_PATH_SPENDING_REKEY }, [COMPONENT_PATH_SPEND, COMPONENT_PATH_SPENDING_REKEY]), true);
+    assert.equal(componentNeedsCosignerFor({ ...base, path: COMPONENT_PATH_LISTED_REKEY }, [COMPONENT_PATH_SPEND, COMPONENT_PATH_SPENDING_REKEY]), false);
+    assert.equal(componentNeedsCosignerFor({ ...base, path: COMPONENT_PATH_SPEND }, [COMPONENT_PATH_SPEND]), true);
+    assert.equal(componentNeedsCosignerFor({ ...base, path: COMPONENT_PATH_SPENDING_REKEY }, [COMPONENT_PATH_SPEND]), false);
+    assert.equal(componentNeedsCosignerFor({ ...base, path: COMPONENT_PATH_LISTED_REKEY }, [COMPONENT_PATH_SPEND]), false);
+    assert.equal(componentNeedsCosignerFor({ ...base, path: COMPONENT_PATH_SPEND }, [COMPONENT_PATH_SPENDING_REKEY]), false);
+    assert.equal(componentNeedsCosignerFor({ ...base, path: COMPONENT_PATH_SPENDING_REKEY }, [COMPONENT_PATH_SPENDING_REKEY]), true);
+    assert.equal(componentNeedsCosignerFor({ ...base, path: COMPONENT_PATH_LISTED_REKEY }, [COMPONENT_PATH_SPENDING_REKEY]), false);
+    assert.equal(componentNeedsCosignerFor(base, [COMPONENT_PATH_SPEND]), false);
   });
 
 });

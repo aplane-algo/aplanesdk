@@ -8,7 +8,7 @@
 
 import algosdk, { type Transaction } from "algosdk";
 import { witnessKeyId } from "../src/witness.js";
-import { KEY_TYPE_WITNESS_FALCON1024, SIGNING_FLOW_COSIGNED1, type PreparedGroup } from "../src/types.js";
+import { KEY_TYPE_WITNESS_FALCON1024, SIGNING_FLOW_COSIGNED2, type PreparedGroup } from "../src/types.js";
 import { hexToBytes } from "../src/encoding.js";
 import { fakeAddress, planResponse } from "./fakeSigner.js";
 import { signedHexOf, statusBody, type FakeHandler, type FakeReply, type WireKey } from "./fakeNetwork.js";
@@ -87,14 +87,14 @@ export function cosignedKey(
   const key: any = {
     address,
     key_type: "aplane.falcon1024.v1",
-    signing_flow: SIGNING_FLOW_COSIGNED1,
+    signing_flow: SIGNING_FLOW_COSIGNED2,
     logic_sig_resources: { spend: usage, spending_rekey: usage, listed_rekey: usage },
     cosigner_component_key_type: cosignerKeyType,
     host: {
       contract: "bounded2",
       bounds: { spend_effects: ["pay"], max_fee: 1000, layer3_policy: "none" },
       rekey: "spending_key",
-      cosigner: { component_key_type: cosignerKeyType, public_key_hex: witnessHex },
+      cosigner: { component_key_type: cosignerKeyType, public_key_hex: witnessHex, required_on: ["spend", "spending_rekey"] },
     },
   };
   if (rekeyList) {

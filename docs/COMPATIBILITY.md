@@ -32,7 +32,7 @@ cosigner key with no document of its own rejects `/sign/component` with HTTP
 403, `code: "forbidden"`, and a `transaction_type:<type>` rule ID in the error
 message until the operator applies a document for it. A key the node does not
 hold returns HTTP 400 with `code: "bad_request"`. This applies to the
-`cosigned1` flow. The existing Go, Python, and TypeScript SDKs handle these
+`cosigned2` flow. The existing Go, Python, and TypeScript SDKs handle these
 responses without client API or signer wire-contract changes. Policy
 provisioning remains an operator workflow outside the SDKs.
 
@@ -84,7 +84,7 @@ The SDKs read only the current signer wire and client file formats:
   account in `/keys` is `aplane.falcon1024.v1` or `aplane.ed25519.v1` with
   `host.contract` `bounded2`. The SDKs route on the contract and the
   signing flow, never the key type name, so no code changes; an Ed25519 bounded account
-  may now have a cosigner and signs through `cosigned1` like a Falcon one.
+  may now have a cosigner and signs through `cosigned2` like a Falcon one.
 - Key types may carry `boundary_schema`, the boundary file grammar a per-key
   type's requests take; it is absent on a plain host.
 - `invalid_passphrase` is not a signer HTTP error code: no HTTP route takes a

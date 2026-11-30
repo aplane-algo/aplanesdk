@@ -74,7 +74,7 @@ type SendOptions struct {
 // computed from the signed bytes, after they were checked against the request.
 type SendResult struct {
 	// Flow is the signing flow the group took: empty for the ordinary /sign
-	// flow, SigningFlowCosigned1 or SigningFlowRotating1.
+	// flow, SigningFlowCosigned2 or SigningFlowRotating1.
 	Flow string
 	// SignedGroup is the exact group submitted, one canonical
 	// msgpack-encoded signed transaction per entry, in order. The first
@@ -332,7 +332,7 @@ func (c *SignerClient) sendPrepared(ctx context.Context, algodClient *algod.Clie
 
 	result := &SendResult{Flow: flow, OriginalCount: len(group.Transactions)}
 	switch flow {
-	case SigningFlowCosigned1:
+	case SigningFlowCosigned2:
 		signed, err := SignPreparedCosignedGroupWithContext(ctx, PreparedCosignedGroupOptions{
 			UserClient:           c,
 			CosignerClient:       opts.CosignerClient,
@@ -443,8 +443,8 @@ func (c *SignerClient) classifySend(ctx context.Context, group PreparedGroup) (f
 		}
 		switch key.SigningFlow {
 		case "":
-		case SigningFlowCosigned1:
-			flow = SigningFlowCosigned1
+		case SigningFlowCosigned2:
+			flow = SigningFlowCosigned2
 		case SigningFlowRotating1:
 			return "", nil, fmt.Errorf("prepared transaction %d: %w: it names rotating account %s as the auth address of another sender; a rotating account signs only its own transactions", i, ErrUnsupportedGroup, item.AuthAddress)
 		default:

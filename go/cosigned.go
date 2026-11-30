@@ -58,12 +58,13 @@ type cosignedSignTarget struct {
 	CosignedAccount          string
 	CosignerPublicKeyHex     string
 	CosignerComponentKeyType string
+	CosignerRequiredOn       []string
 	LogicSigResources        *LogicSigResourceUsage
 	AppCallInfo              *AppCallInfo
-	// MayTakeListedPath says the position is a rekey of an account with a
-	// rekey-to list. If the target is listed, the signer signs it on the
-	// listed path, which needs no cosigner; only its base component says.
-	MayTakeListedPath bool
+	// MaySkipCosigner says the position may take an uncosigned path (a rekey
+	// of an account with a rekey-to list, or a path outside required_on); only
+	// its base component says whether the cosigner is needed.
+	MaySkipCosigner bool
 }
 
 // cosignedPrimarySignTarget describes one non-cosigned group position that the

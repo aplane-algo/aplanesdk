@@ -367,7 +367,7 @@ Every position must name, in `auth_address`, a key this signer holds, as the
   the signed group, the one it followed, unchanged; `None` unless confirmed.
   Its inner transactions, logs and created IDs are read from it as in any
   algosdk program.
-- `flow`: `""` for the ordinary flow, `SIGNING_FLOW_COSIGNED1` or
+- `flow`: `""` for the ordinary flow, `SIGNING_FLOW_COSIGNED2` or
   `SIGNING_FLOW_ROTATING1`. `cosigned` holds a cosigned send's component
   responses and `rotating` a rotating send's stages.
 
@@ -1253,7 +1253,7 @@ is signed with these calls and you submit it.
 
 ### Cosigned Accounts
 
-Cosigned accounts (signing flow `cosigned1`) need component signatures from both
+Cosigned accounts (signing flow `cosigned2`) need component signatures from both
 the user signer and a cosigner signer. A cosigned account is a plain host such
 as `aplane.falcon1024.v1` created with a cosigner, or a bounded account with
 one, such as Corridor. Either kind without a cosigner advertises no signing flow
@@ -1366,7 +1366,7 @@ the user signer rejects.
 
 A cosigned account's LogicSig contract is `plain1` on a plain host, or
 `bounded2` on a bounded account such as Corridor, and its online signing flow is
-`cosigned1`. These are separate compatibility dimensions. A cosigned account's
+`cosigned2`. These are separate compatibility dimensions. A cosigned account's
 spends and declared rekeys need the cosigner; a rekey to an address on its
 rekey-to list does not, and the signer's base component says which (`path`), so
 the helper asks the cosigner only for the targets that need it.

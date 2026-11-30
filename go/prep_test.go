@@ -290,7 +290,7 @@ func TestPrepareRekeyAllowsCosignedSignerTarget(t *testing.T) {
 	sender := sdkTestAddress(1)
 	rekeyTo := sdkTestAddress(2)
 	signer, algodClient, cleanup := newPrepTestClients(t, sender, rekeyTo, 2_000_000, 0, false,
-		KeyInfo{Address: rekeyTo, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned1})
+		KeyInfo{Address: rekeyTo, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2})
 	defer cleanup()
 	if _, err := signer.PrepareRekey(context.Background(), algodClient, RekeyPrepParams{Sender: sender, RekeyTo: rekeyTo}); err != nil {
 		t.Fatalf("PrepareRekey() error = %v", err)

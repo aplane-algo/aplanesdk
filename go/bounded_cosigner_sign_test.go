@@ -127,7 +127,7 @@ func TestSignPreparedCosignedGroupOneTarget(t *testing.T) {
 			AppCallInfo: &AppCallInfo{Mode: "raw"},
 		}, &KeyInfo{
 			Address: bounded, KeyType: "aplane.falcon1024.v1",
-			SigningFlow: SigningFlowCosigned1,
+			SigningFlow: SigningFlowCosigned2,
 			LogicSigResources: &LogicSigResourceProfile{
 				Spend: &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 3358, MaxOpcodeCost: 20000},
 			},
@@ -136,6 +136,7 @@ func TestSignPreparedCosignedGroupOneTarget(t *testing.T) {
 				Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000},
 				Cosigner: &HostCosignerInfo{
 					ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb",
+					RequiredOn: []string{ComponentPathSpend},
 				},
 			},
 		})),
@@ -222,7 +223,7 @@ func TestSignPreparedCosignedGroupSkipsTheCosignerOnAListedRekey(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := &KeyInfo{
-		Address: bounded, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned1,
+		Address: bounded, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2,
 		LogicSigResources: &LogicSigResourceProfile{
 			Spend:         &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 3358, MaxOpcodeCost: 20000},
 			SpendingRekey: &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 2846, MaxOpcodeCost: 20000},
@@ -232,7 +233,7 @@ func TestSignPreparedCosignedGroupSkipsTheCosignerOnAListedRekey(t *testing.T) {
 		Host: &HostInfo{
 			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "spending_key",
 			RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
-			Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb"},
+			Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpend, ComponentPathSpendingRekey}},
 		},
 	}
 	result, err := signCosignedWithHeldKeys(PreparedCosignedGroupOptions{
@@ -412,7 +413,7 @@ func TestSignPreparedCosignedGroupSendsAHeldPrimaryAsTheSignersOwn(t *testing.T)
 					}, &KeyInfo{
 						Address: bounded, KeyType: "aplane.falcon1024.v1",
 						AuthorizationKind: AuthorizationKindLogicSig,
-						SigningFlow:       SigningFlowCosigned1,
+						SigningFlow:       SigningFlowCosigned2,
 						LogicSigResources: &LogicSigResourceProfile{
 							Spend: &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 3358, MaxOpcodeCost: 20000},
 						},
@@ -421,6 +422,7 @@ func TestSignPreparedCosignedGroupSendsAHeldPrimaryAsTheSignersOwn(t *testing.T)
 							Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000},
 							Cosigner: &HostCosignerInfo{
 								ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb",
+								RequiredOn: []string{ComponentPathSpend},
 							},
 						},
 					}),
@@ -1050,12 +1052,12 @@ func TestSignPreparedCosignedGroupMixedPaths(t *testing.T) {
 			}
 			cosignedKey := func(address string) *KeyInfo {
 				return &KeyInfo{
-					Address: address, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned1,
+					Address: address, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2,
 					LogicSigResources: resources, CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
 					Host: &HostInfo{
 						Contract: HostContractPlain1, Rekey: "spending_key",
 						RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
-						Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb"},
+						Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpend, ComponentPathSpendingRekey}},
 					},
 				}
 			}

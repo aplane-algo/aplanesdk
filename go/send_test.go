@@ -414,7 +414,7 @@ func TestSendPreparedRefusesBeforeSigning(t *testing.T) {
 		},
 		{
 			name:  "unknown flow beside a cosigned account",
-			keys:  []KeyInfo{{Address: sender, SigningFlow: SigningFlowCosigned1}, {Address: holder, SigningFlow: "future9"}},
+			keys:  []KeyInfo{{Address: sender, SigningFlow: SigningFlowCosigned2}, {Address: holder, SigningFlow: "future9"}},
 			group: NewPreparedGroup(PreparedTransaction{Transaction: &txn, AuthAddress: sender}, PreparedTransaction{Transaction: &other, AuthAddress: holder}),
 			want:  ErrUnsupportedSigningFlow,
 			text:  "upgrade the SDK",
@@ -482,8 +482,8 @@ func TestClassifySendRoutesWholeGroup(t *testing.T) {
 		wantGroupAs string
 	}{
 		{"two ordinary", "", "", ""},
-		{"cosigned first", SigningFlowCosigned1, "", SigningFlowCosigned1},
-		{"cosigned last", "", SigningFlowCosigned1, SigningFlowCosigned1},
+		{"cosigned first", SigningFlowCosigned2, "", SigningFlowCosigned2},
+		{"cosigned last", "", SigningFlowCosigned2, SigningFlowCosigned2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1065,14 +1065,14 @@ func cosignedSendFixtureFor(t *testing.T, fault string, primary bool, cosignerKe
 	f := &cosignedSend{requestIDs: map[string]string{}, cosignerKeyType: cosignerKeyType}
 	bounded := sdkTestAddress(21)
 	key := KeyInfo{
-		Address: bounded, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned1,
+		Address: bounded, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2,
 		LogicSigResources: &LogicSigResourceProfile{
 			Spend: &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 3358, MaxOpcodeCost: 20000},
 		},
 		CosignerComponentKeyType: cosignerKeyType,
 		Host: &HostInfo{
 			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000},
-			Cosigner: &HostCosignerInfo{ComponentKeyType: cosignerKeyType, PublicKeyHex: cosignerPublicKeyHex},
+			Cosigner: &HostCosignerInfo{ComponentKeyType: cosignerKeyType, PublicKeyHex: cosignerPublicKeyHex, RequiredOn: []string{ComponentPathSpend}},
 		},
 	}
 	keys := []KeyInfo{key}
@@ -1206,7 +1206,7 @@ func TestSendPreparedCosignedGroup(t *testing.T) {
 			if err != nil {
 				t.Fatalf("SendPrepared() error = %v", err)
 			}
-			if result.Flow != SigningFlowCosigned1 || result.Cosigned == nil || result.Cosigned.BoundedAssemblyResponse == nil || f.cosignerCalls != 1 {
+			if result.Flow != SigningFlowCosigned2 || result.Cosigned == nil || result.Cosigned.BoundedAssemblyResponse == nil || f.cosignerCalls != 1 {
 				t.Fatalf("result = %+v, cosigner calls = %d", result, f.cosignerCalls)
 			}
 			if primary != (result.Cosigned.PrimarySignResponse != nil) {

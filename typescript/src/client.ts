@@ -62,14 +62,14 @@ import type {
 } from "./types.js";
 import {
   ErrorCodes,
-  SIGNING_FLOW_COSIGNED1,
+  SIGNING_FLOW_COSIGNED2,
   HOST_CONTRACT_BOUNDED2,
   HOST_CONTRACT_PLAIN1,
   SIGNING_FLOW_ROTATING1,
   COMPONENT_PATH_SPEND,
   COMPONENT_PATH_SPENDING_REKEY,
   COMPONENT_PATH_LISTED_REKEY,
-  componentNeedsCosigner,
+  componentNeedsCosignerFor,
   PQ_SCHEME_FALCON1024,
   validateLogicSigResources,
   validateSignRequests,
@@ -349,12 +349,19 @@ function setsRekeyTo(txn: Transaction | null | undefined): boolean {
 }
 
 /**
- * Whether a cosigned target may take the listed-rekey path, which needs no
- * cosigner: its transaction sets a rekey and its key has a rekey list. Only
- * the base component answer says whether it does.
+ * Whether a cosigned target may skip the cosigner (a rekey of an account with
+ * a rekey list, or a path outside host.cosigner.required_on). Only the base
+ * component answer says whether the cosigner is needed.
  */
-function mayTakeListedPath(key: KeyInfo | undefined, txn: Transaction | null | undefined): boolean {
-  return setsRekeyTo(txn) && key?.host?.rekeyList !== undefined;
+function maySkipCosigner(
+  key: KeyInfo | undefined,
+  txn: Transaction | null | undefined,
+  requiredOn: readonly string[],
+): boolean {
+  if (setsRekeyTo(txn)) {
+    return key?.host?.rekeyList !== undefined || !requiredOn.includes(COMPONENT_PATH_SPENDING_REKEY);
+  }
+  return !requiredOn.includes(COMPONENT_PATH_SPEND);
 }
 
 /** Order targets by the witness key they need: key type, then lowercase public key hex. */
@@ -559,7 +566,7 @@ function answerCheckError(error: unknown, requestId: string, wrap: (error: unkno
 
 /**
  * Sign and assemble a prepared group with one or more cosigned accounts
- * (cosigned1): the signer plans the group, its base components and the
+ * (cosigned2): the signer plans the group, its base components and the
  * cosigner's components are collected, and the signer assembles the result.
  * The cosigner is asked only for targets whose base component needs it.
  */
@@ -602,7 +609,7 @@ export async function signPreparedCosignedGroup(
         `prepared transaction ${index}: ${item.authAddress} is not available for signing`,
       );
     }
-    if (key.signingFlow === SIGNING_FLOW_COSIGNED1) {
+    if (key.signingFlow === SIGNING_FLOW_COSIGNED2) {
       const requiredResources = requireLogicSigResources(
         selectedPreparedResources(key, item.transaction),
         `prepared transaction ${index}: host`,
@@ -615,6 +622,12 @@ export async function signPreparedCosignedGroup(
           `prepared transaction ${index}: host metadata is required`,
         );
       }
+      const requiredOn = key.host.cosigner?.requiredOn;
+      if (!requiredOn || requiredOn.length === 0) {
+        throw new SignerError(
+          `prepared transaction ${index}: host cosigner required_on metadata is required`,
+        );
+      }
       const ceiling = boundedFeeCeiling(key.host);
       if (ceiling !== undefined) {
         targetMaxFees.set(index, ceiling);
@@ -624,6 +637,7 @@ export async function signPreparedCosignedGroup(
         cosignedAccount: item.authAddress,
         cosignerPublicKeyHex: boundedCosignerPublicKey(key),
         cosignerComponentKeyType: boundedCosignerComponentKeyType(key),
+        cosignerRequiredOn: [...requiredOn],
         logicSigResources: requiredResources,
         appCallInfo: item.appCallInfo,
       });
@@ -652,17 +666,17 @@ export async function signPreparedCosignedGroup(
     throw new SignerError("prepared group has no cosigned targets");
   }
 
-  // A target that cannot take the listed-rekey path needs the cosigner
-  // whatever the signer answers, so its cosigner is found now, before the
-  // group is planned and before any approval-bearing request: a resolver
-  // that fails leaves nothing signed. They are resolved in the order of the
-  // witness key each needs. A target that may take the listed path is
-  // resolved only once its base component says it needs the cosigner: a
-  // listed rekey needs none, and must work with no cosigner configured or
-  // reachable.
+  // A target that is sure to need the cosigner whatever the signer answers has
+  // its cosigner found now, before the group is planned and before any
+  // approval-bearing request: a resolver that fails leaves nothing signed.
+  // They are resolved in the order of the witness key each needs. A target
+  // that may skip the cosigner (a rekey on an account with a rekey list, or a
+  // path outside host.cosigner.required_on) is resolved only once its base
+  // component says it needs the cosigner: an uncosigned path needs none, and
+  // must work with no cosigner configured or reachable.
   const cosigners = new Map<number, CosignedCosignerResolution>();
   for (const target of [...targets].sort(byRequiredWitnessKey)) {
-    if (mayTakeListedPath(targetKeys.get(target.targetIndex), prepared[target.targetIndex].transaction)) continue;
+    if (maySkipCosigner(targetKeys.get(target.targetIndex), prepared[target.targetIndex].transaction, target.cosignerRequiredOn)) continue;
     cosigners.set(target.targetIndex, await resolveCosignerForTarget(target, options));
   }
 
@@ -751,10 +765,10 @@ export async function signPreparedCosignedGroup(
 
   // The user side is complete, including ordinary primary positions. Only
   // now may the SDK disclose the frozen group to the cosigner endpoint, and
-  // only for the targets that need it: a listed rekey takes no cosigner.
+  // only for targets whose path is listed in host.cosigner.required_on.
   const needsCosigner = targets.filter((target) => {
     const component = components.get(target.targetIndex);
-    return !component || componentNeedsCosigner(component);
+    return !component || componentNeedsCosignerFor(component, target.cosignerRequiredOn);
   });
   // The targets not resolved up front are resolved now, in the order of the
   // witness key each needs, as the up-front ones were.
@@ -827,7 +841,7 @@ export async function signPreparedCosignedGroup(
         assembly_receipt: component.assembly_receipt || "",
         base_source_request_id: componentResponse.request_id,
       };
-      if (componentNeedsCosigner(component)) {
+      if (componentNeedsCosignerFor(component, target.cosignerRequiredOn)) {
         const cosigner = cosignerSignatures.get(target.targetIndex);
         if (!cosigner) {
           throw new SignerError(`missing cosigner component signature for target ${target.targetIndex}`);
@@ -1638,6 +1652,7 @@ export interface CosignedSignTarget {
   cosignedAccount: string;
   cosignerPublicKeyHex?: string;
   cosignerComponentKeyType?: string;
+  cosignerRequiredOn: string[];
   logicSigResources: LogicSigResourceUsage;
   appCallInfo?: AppCallInfo;
 }
@@ -2310,7 +2325,7 @@ function rekeyChecks(accountInfo: AccountInfoResult | Record<string, any>, rekey
 function rekeyTargetFlowCheck(rekeyTo: string, flow: string | undefined): void {
   switch (flow ?? "") {
     case "":
-    case SIGNING_FLOW_COSIGNED1:
+    case SIGNING_FLOW_COSIGNED2:
       return;
     case SIGNING_FLOW_ROTATING1:
       throw new SignerError(`cannot rekey to ${rekeyTo}: it is a rotating account, and its address is a one-time stage key; an account rekeyed to it would be stuck on that stage, and every signature would reuse that key`);
@@ -4885,7 +4900,7 @@ export class SignerClient {
     // The approval-bearing request whose answer released the group, for a
     // fault in describing what it signed.
     let released: { requestId: string; requests?: SignRequest[] };
-    if (flow === SIGNING_FLOW_COSIGNED1) {
+    if (flow === SIGNING_FLOW_COSIGNED2) {
       let signed: CosignedSignResult;
       try {
         signed = await signPreparedCosignedGroup({
@@ -5002,8 +5017,8 @@ export class SignerClient {
       switch (key.signingFlow ?? "") {
         case "":
           break;
-        case SIGNING_FLOW_COSIGNED1:
-          flow = SIGNING_FLOW_COSIGNED1;
+        case SIGNING_FLOW_COSIGNED2:
+          flow = SIGNING_FLOW_COSIGNED2;
           break;
         case SIGNING_FLOW_ROTATING1:
           throw new UnsupportedGroupError(

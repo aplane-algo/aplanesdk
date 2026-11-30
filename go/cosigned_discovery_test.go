@@ -175,7 +175,7 @@ func TestCosignedListedRekeyNeedsNoCosignerUpFront(t *testing.T) {
 					t.Fatal(err)
 				}
 				key := &KeyInfo{
-					Address: bounded, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned1,
+					Address: bounded, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2,
 					LogicSigResources: &LogicSigResourceProfile{
 						Spend:         &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 3358, MaxOpcodeCost: 20000},
 						SpendingRekey: &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 2846, MaxOpcodeCost: 20000},
@@ -185,7 +185,7 @@ func TestCosignedListedRekeyNeedsNoCosignerUpFront(t *testing.T) {
 					Host: &HostInfo{
 						Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "spending_key",
 						RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
-						Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: cosignerPublicKeyHex},
+						Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: cosignerPublicKeyHex, RequiredOn: []string{ComponentPathSpend, ComponentPathSpendingRekey}},
 					},
 				}
 				opts := PreparedCosignedGroupOptions{
@@ -352,12 +352,12 @@ func TestCosignedResolvesInKeyOrderAndRequestsInPositionOrder(t *testing.T) {
 			for i := range txns {
 				txns[i].Group = groupID
 				positions[i] = held(PreparedTransaction{Transaction: &txns[i], AuthAddress: accounts[i]}, &KeyInfo{
-					Address: accounts[i], KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned1,
+					Address: accounts[i], KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2,
 					LogicSigResources: resources, CosignerComponentKeyType: refs[i].keyType,
 					Host: &HostInfo{
 						Contract: HostContractPlain1, Rekey: "spending_key",
 						RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
-						Cosigner:  &HostCosignerInfo{ComponentKeyType: refs[i].keyType, PublicKeyHex: refs[i].publicKeyHex},
+						Cosigner:  &HostCosignerInfo{ComponentKeyType: refs[i].keyType, PublicKeyHex: refs[i].publicKeyHex, RequiredOn: []string{ComponentPathSpend, ComponentPathSpendingRekey}},
 					},
 				})
 			}

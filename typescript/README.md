@@ -789,7 +789,7 @@ action (`rotate recover` in apshell).
 |----------|-------------|-------|
 | `ed25519` | Native Algorand keys | Standard signing |
 | `falcon1024` | Native post-quantum keys | Protocol-native Falcon-1024 signature (`PQsig`) |
-| `aplane.falcon1024.v1` | Post-quantum plain host | Enabled by default. With bounds (transfer kinds, a recipient list, or limits only) a `bounded2` account; without, `plain1`, with no host rules or fee ceiling. `cosigned1` signing flow with a cosigner, none without one |
+| `aplane.falcon1024.v1` | Post-quantum plain host | Enabled by default. With bounds (transfer kinds, a recipient list, or limits only) a `bounded2` account; without, `plain1`, with no host rules or fee ceiling. `cosigned2` signing flow with a cosigner, none without one |
 | `aplane.ed25519.v1` | Ed25519 plain host | Library-visible; the same bounds and overlays as `aplane.falcon1024.v1`, and the spending key is classical |
 | `aplane.witness-falcon1024.v1` | Witness key | Cosigner-custodied Falcon-1024 policy signature key; not a spending account |
 | `aplane.witness-ed25519.v1` | Witness key | Cosigner-custodied Ed25519 policy signature key; not a spending account |
@@ -810,7 +810,7 @@ signed group, one signed transaction of bytes per entry, ready for algosdk's
 
 Witness keys enrolled as cosigners are public policy-signature selectors, not Algorand
 spending accounts. Do not use them as senders, receivers, auth addresses, or
-rekey targets. A cosigned account (signing flow `cosigned1`) embeds the cosigner
+rekey targets. A cosigned account (signing flow `cosigned2`) embeds the cosigner
 public key and is assembled through `/sign/assemble`; ordinary `/sign` is not
 sufficient for its slots. Send it with `sendPrepared`, or sign it with
 `signPreparedCosignedGroup`, below. `requestComponents` and `requestAssemble` are
@@ -884,7 +884,7 @@ the lost answer of a request the resolver made itself.
 ### Bounded Cosigner Accounts
 
 Corridor uses the bounded contract `bounded2`, and a cosigned plain host
-`plain1`, with the distinct `cosigned1` online signing flow, which carries spends and rekeys. A rekey to
+`plain1`, with the distinct `cosigned2` online signing flow, which carries spends and rekeys. A rekey to
 an address on the account's rekey-to list needs no cosigner: the signer's base
 component names its `path`, and the helper skips the cosigner for it. The contract identifies the LogicSig
 rules; the flow identifies the user-first multi-endpoint choreography. The
