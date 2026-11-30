@@ -2190,6 +2190,88 @@ describe("SignerClient", () => {
       assert.deepEqual(result.cosignerComponentResponses, []);
     });
 
+    it("skips the cosigner when the component path is outside required_on", async () => {
+      const bounded = testAddress(15);
+      const target = testAddress(16);
+      const user = new SignerClient("http://localhost:11270");
+      (user as any).planRequests = async (requests: any[]) => ({ transactions: [requests[0].txn_bytes_hex] });
+      (user as any).requestComponents = async () => ({
+        request_id: "base-id",
+        components: [{
+          target_index: 0,
+          kind: "base",
+          auth_address: bounded,
+          base_signatures: ["base-sig"],
+          assembly_receipt: "receipt",
+          signature_scheme: "aplane.falcon1024.v1",
+          path: "spend",
+        }],
+      });
+      const txn = algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+        sender: bounded,
+        receiver: bounded,
+        amount: 0n,
+        rekeyTo: target,
+        suggestedParams: {
+          fee: 1000n, minFee: 1000n, firstValid: 1n, lastValid: 100n,
+          genesisHash: new Uint8Array(32), genesisID: "testnet-v1", flatFee: true,
+        },
+      });
+      (user as any).requestAssemble = async (request: any) => {
+        assert.equal(request.targets[0].cosigner_signature, undefined);
+        assert.equal(request.targets[0].cosigner_source_request_id, undefined);
+        const signature = new Uint8Array(64);
+        signature[63] = 1;
+        return {
+          request_id: "assembly-id",
+          signed_group: [bytesToHex(algosdk.encodeMsgpack(new algosdk.SignedTransaction({ txn, sig: signature })))],
+        };
+      };
+      const result = await signCosignedWithHeldKeys({
+        userClient: user,
+        cosignerResolver: async () => {
+          throw new Error("the cosigner resolver was called for a path outside required_on");
+        },
+        preparedGroup: {
+          transactions: [held({
+            transaction: txn,
+            authAddress: bounded,
+          }, {
+              address: bounded,
+              publicKeyHex: "",
+              keyType: "aplane.falcon1024.v1",
+              signingFlow: SIGNING_FLOW_COSIGNED2,
+              cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+              logicSigResources: {
+                spend: { programBytes: 5308, argumentBytes: 1583, maxOpcodeCost: 20000 },
+                spendingRekey: { programBytes: 5308, argumentBytes: 2846, maxOpcodeCost: 20000 },
+                listedRekey: { programBytes: 5308, argumentBytes: 1583, maxOpcodeCost: 20000 },
+              },
+              isGenericLsig: false,
+              host: {
+                contract: "bounded2",
+                baseSignatureArgLayout: { count: 1, maxSizes: [1280] },
+                rekey: "spending_key",
+                rekeyList: { contract: "rekey_list1", depth: 4 },
+                cosigner: {
+                  contract: "cosigner1",
+                  componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+                  publicKeyHex: "aabb",
+                  signatureMaxSize: 1280,
+                  requiredOn: ["spending_rekey"],
+                },
+                runtimeArgs: [],
+                derivedArgs: [],
+                argumentLayout: [],
+                bounds: { spendEffects: ["pay"], maxFee: 1000, layer3Policy: "merkle_allowlist" },
+              },
+            })],
+        },
+      } as any);
+      assert.equal(result.signedGroup.length, 1);
+      assert.deepEqual(result.cosignerComponentResponses, []);
+    });
+
     it("asks the cosigner once for the spends of a mixed cosigned group", async () => {
       // A listed rekey (0), two spends under one cosigner key (1, 2) and a
       // primary slot (3). A cosigner signature in another scheme than the

@@ -256,6 +256,92 @@ func TestSignPreparedCosignedGroupSkipsTheCosignerOnAListedRekey(t *testing.T) {
 	}
 }
 
+// A non-listed_rekey component path outside host.cosigner.required_on must also
+// skip cosigner resolution, cosigner signing, and cosigner assembly material.
+func TestSignPreparedCosignedGroupSkipsCosignerWhenPathIsOutsideRequiredOn(t *testing.T) {
+	bounded := sdkTestAddress(25)
+	target := sdkTestAddress(26)
+	userClient, userServer := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/status":
+			json.NewEncoder(w).Encode(StatusResponse{State: "unlocked", ApprovalWaitSeconds: 60})
+		case "/plan":
+			var req GroupSignRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatalf("decode plan request: %v", err)
+			}
+			json.NewEncoder(w).Encode(PlanGroupResponse{Transactions: []string{req.Requests[0].TxnBytesHex}})
+		case "/sign/component":
+			var req ComponentRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatalf("decode bounded component request: %v", err)
+			}
+			json.NewEncoder(w).Encode(ComponentResponse{
+				RequestID: req.RequestID,
+				Components: []Component{{
+					TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: bounded,
+					BaseSignatures: []string{"base-sig"}, AssemblyReceipt: "receipt",
+					SignatureScheme: "aplane.falcon1024.v1", Path: ComponentPathSpend,
+				}},
+			})
+		case "/sign/assemble":
+			var req AssemblyRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatalf("decode bounded assembly request: %v", err)
+			}
+			if len(req.Targets) != 1 || req.Targets[0].CosignerSignature != "" || req.Targets[0].CosignerSourceRequestID != "" {
+				t.Fatalf("uncosigned path assembly targets = %+v, want no cosigner material", req.Targets)
+			}
+			json.NewEncoder(w).Encode(AssemblyResponse{RequestID: req.RequestID, SignedGroup: signedGroupFor(t, req.GroupBytesHex)})
+		default:
+			t.Fatalf("unexpected user path %s", r.URL.Path)
+		}
+	})
+	defer userServer.Close()
+	cosignerClient, cosignerServer := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("the cosigner was asked about a path outside required_on: %s", r.URL.Path)
+	})
+	defer cosignerServer.Close()
+
+	var genesisHash types.Digest
+	sp := types.SuggestedParams{
+		Fee: types.MicroAlgos(1000), FirstRoundValid: 1, LastRoundValid: 100,
+		GenesisID: "testnet-v1.0", GenesisHash: genesisHash[:], FlatFee: true,
+	}
+	txn, err := transaction.MakePaymentTxn(bounded, bounded, 0, nil, "", sp)
+	if err != nil {
+		t.Fatalf("MakePaymentTxn() error = %v", err)
+	}
+	txn.RekeyTo, err = types.DecodeAddress(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := &KeyInfo{
+		Address: bounded, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2,
+		LogicSigResources: &LogicSigResourceProfile{
+			Spend:         &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 1583, MaxOpcodeCost: 20000},
+			SpendingRekey: &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 2846, MaxOpcodeCost: 20000},
+			ListedRekey:   &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 1583, MaxOpcodeCost: 20000},
+		},
+		CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
+		Host: &HostInfo{
+			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "spending_key",
+			RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
+			Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpendingRekey}},
+		},
+	}
+	result, err := signCosignedWithHeldKeys(PreparedCosignedGroupOptions{
+		UserClient: userClient, CosignerClient: cosignerClient, CosignerComponentKey: "COSIGNER_COMPONENT",
+		PreparedGroup: NewPreparedGroup(held(PreparedTransaction{Transaction: &txn, AuthAddress: bounded}, key)),
+	})
+	if err != nil {
+		t.Fatalf("SignPreparedCosignedGroup() error = %v", err)
+	}
+	if len(result.SignedGroup) != 1 || len(result.CosignerComponentResponses) != 0 {
+		t.Fatalf("result = %+v, want a signed group and no cosigner response", result)
+	}
+}
+
 func TestSignPreparedCosignedGroupTreatsRekeyOnlySpendAsPrimaryPassthrough(t *testing.T) {
 	corridor := sdkTestAddress(31)
 	rekeyOnly := fakeLogicSigAccount(32)

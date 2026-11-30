@@ -49,6 +49,8 @@ from aplanesdk.signer import (
     PreparedTransaction,
     PreparedGroup,
     COMPONENT_TARGET_KIND_BASE,
+    COMPONENT_PATH_SPEND,
+    COMPONENT_PATH_SPENDING_REKEY,
     COMPONENT_PATH_LISTED_REKEY,
     KEY_TYPE_WITNESS_FALCON1024,
     SIGNING_FLOW_COSIGNED2,
@@ -1806,6 +1808,84 @@ class TestSignPreparedCosignedGroup:
         assert result.signed_group == [bytes.fromhex(signed_txn_hex(txn))]
         assert result.cosigner_component_responses == []
         cosigner.request_components.assert_not_called()
+
+    def test_prepared_cosigned_path_outside_required_on_skips_the_cosigner(self):
+        """A non-listed_rekey component path outside host.cosigner.required_on
+        skips late cosigner resolution, cosigner signing, and cosigner assembly
+        material."""
+        bounded = sdk_test_address(15)
+        target = sdk_test_address(16)
+        user = make_client()
+        user.request_components = MagicMock(return_value=ComponentResponse(
+            request_id="base-id",
+            components=[{
+                "target_index": 0, "kind": COMPONENT_TARGET_KIND_BASE,
+                "auth_address": bounded, "base_signatures": ["base-sig"],
+                "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
+                "path": COMPONENT_PATH_SPEND,
+            }],
+        ))
+        user.plan_requests = MagicMock(side_effect=lambda requests: {
+            "transactions": [requests[0]["txn_bytes_hex"]],
+        })
+        cosigner_resolver = MagicMock(
+            side_effect=AssertionError("the cosigner resolver was called for a path outside required_on")
+        )
+        params = transaction.SuggestedParams(
+            1000, 1, 100, base64.b64encode(bytes(32)).decode(), "testnet-v1.0", flat_fee=True,
+        )
+        txn = transaction.PaymentTxn(bounded, params, bounded, 0, rekey_to=target)
+
+        def signed_txn_hex(signed_txn):
+            logic_sig = transaction.LogicSigAccount(bytes.fromhex("033120320312"))
+            encoded = algo_encoding.msgpack_encode(transaction.LogicSigTransaction(signed_txn, logic_sig))
+            return base64.b64decode(encoded).hex()
+
+        def uncosigned_assemble(req):
+            assert req.targets[0].cosigner_signature == ""
+            assert req.targets[0].cosigner_source_request_id == ""
+            return AssemblyResponse(request_id="assembly-id", signed_group=[signed_txn_hex(txn)])
+
+        user.request_assemble = MagicMock(side_effect=uncosigned_assemble)
+        key = KeyInfo(
+            address=bounded,
+            key_type="aplane.falcon1024.v1",
+            signing_flow=SIGNING_FLOW_COSIGNED2,
+            cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+            logic_sig_resources=LogicSigResourceProfile(
+                spend=LogicSigResourceUsage(5308, 1583, 20000),
+                spending_rekey=LogicSigResourceUsage(5308, 2846, 20000),
+                listed_rekey=LogicSigResourceUsage(5308, 1583, 20000),
+            ),
+            host=HostInfo(
+                contract="bounded2",
+                base_signature_arg_layout=HostSignatureArgLayout(count=1, max_sizes=[1280]),
+                rekey="spending_key",
+                runtime_args=[],
+                derived_args=[],
+                argument_layout=[],
+                bounds=HostBoundsInfo(
+                    spend_effects=["pay"], max_fee=1000, layer3_policy="merkle_allowlist"
+                ),
+                cosigner=HostCosignerInfo(
+                    contract="cosigner1",
+                    component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                    public_key_hex="aabb",
+                    required_on=[COMPONENT_PATH_SPENDING_REKEY],
+                ),
+                rekey_list=HostRekeyListInfo(contract="rekey_list1", depth=4),
+            ),
+        )
+        result = sign_prepared_cosigned_group(
+            user_client=user,
+            cosigner_resolver=cosigner_resolver,
+            prepared_group=PreparedGroup([
+                held(PreparedTransaction(transaction=txn, auth_address=bounded), key)
+            ]),
+        )
+        assert result.signed_group == [bytes.fromhex(signed_txn_hex(txn))]
+        assert result.cosigner_component_responses == []
+        cosigner_resolver.assert_not_called()
 
     def test_prepared_cosigned_mixed_paths(self):
         """A listed rekey (0), two spends under one cosigner key (1, 2) and a

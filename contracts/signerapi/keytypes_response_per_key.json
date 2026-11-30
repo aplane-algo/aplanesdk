@@ -57,6 +57,16 @@
           "label": "Cosigner Public Key",
           "type": "bytes",
           "required": false
+        },
+        {
+          "name": "cosigner_scope",
+          "label": "Cosigner Scope",
+          "type": "string",
+          "required": false,
+          "options": [
+            "all",
+            "rekey_only"
+          ]
         }
       ],
       "runtime_args": []
