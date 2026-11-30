@@ -2722,7 +2722,7 @@ describe("SignerClient", () => {
                       componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                       publicKeyHex: "aabb",
                       signatureMaxSize: 1423,
-                      requiredOn: ["spend"],
+                      requiredOn: ["spend", "spending_rekey"],
                     },
                     runtimeArgs: [],
                     derivedArgs: [],
@@ -3246,6 +3246,168 @@ describe("SignerClient", () => {
         }),
         /host cosigner required_on metadata is required/,
       );
+    });
+
+    it("signs a rekey-only spend as a primary passthrough in a mixed cosigned group", async () => {
+      const corridor = testAddress(31);
+      const rekeyOnly = testAddress(32);
+      const receiver = testAddress(33);
+      const user = new SignerClient("http://localhost:11270");
+      const cosigner = new SignerClient("http://localhost:11271");
+      const sp = {
+        fee: 1000n, minFee: 1000n, firstValid: 1n, lastValid: 100n,
+        genesisHash: new Uint8Array(32), genesisID: "testnet-v1", flatFee: true,
+      };
+      const corridorTxn = algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+        sender: corridor, receiver, amount: 1000n, suggestedParams: sp,
+      });
+      const rekeyOnlyTxn = algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+        sender: rekeyOnly, receiver, amount: 2000n, suggestedParams: sp,
+      });
+      const plannedGroup = algosdk.assignGroupID([corridorTxn, rekeyOnlyTxn]);
+      const signedHex = (t: algosdk.Transaction) =>
+        bytesToHex(algosdk.encodeMsgpack(new algosdk.SignedTransaction({
+          txn: t,
+          lsig: new algosdk.LogicSigAccount(new Uint8Array([0x06, 0x81, 0x01])).lsig,
+        })));
+
+      let componentTargets: number[] = [];
+      let signPositions: number[] = [];
+      let assembleTargets: number[] = [];
+      let assemblePassthrough: number[] = [];
+
+      (user as any).planRequests = async () => ({
+        transactions: plannedGroup.map((item) => encodeTransaction(item)),
+      });
+      (user as any).requestComponents = async (request: any) => {
+        componentTargets = request.targets.map((t: any) => t.target_index);
+        return {
+          request_id: "base-id",
+          components: [{
+            target_index: 0, kind: "base", auth_address: corridor,
+            base_signatures: ["base-sig"], assembly_receipt: "receipt",
+            signature_scheme: "aplane.falcon1024.v1", path: "spend",
+          }],
+        };
+      };
+      (cosigner as any).requestComponents = async () => ({
+        request_id: "cosigner-id",
+        components: [{
+          target_index: 0, kind: "cosigner", signature: "cosigner-sig",
+          signature_scheme: KEY_TYPE_WITNESS_FALCON1024,
+        }],
+      });
+      (user as any).signRequests = async (requests: any[]) => {
+        signPositions = requests.map((r, i) => (r.auth_address ? i : -1)).filter((i) => i >= 0);
+        return { signed: ["", signedHex(plannedGroup[1])] };
+      };
+      (user as any).requestAssemble = async (request: any) => {
+        assembleTargets = request.targets.map((t: any) => t.target_index);
+        assemblePassthrough = (request.passthrough ?? []).map((p: any) => p.target_index);
+        return { request_id: "assembly-id", signed_group: plannedGroup.map(signedHex) };
+      };
+
+      const result = await signCosignedWithHeldKeys({
+        userClient: user,
+        cosignerClient: cosigner,
+        cosignerComponentKey: "COSIGNER_COMPONENT",
+        preparedGroup: {
+          transactions: [
+            held({ transaction: corridorTxn, authAddress: corridor }, {
+              address: corridor, publicKeyHex: "", keyType: "aplane.falcon1024.v1",
+              signingFlow: SIGNING_FLOW_COSIGNED2, cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+              isGenericLsig: false,
+              logicSigResources: { spend: { programBytes: 5308, argumentBytes: 3358, maxOpcodeCost: 20000 } },
+              host: {
+                contract: "bounded2", baseSignatureArgLayout: { count: 1, maxSizes: [1280] },
+                rekey: "refused", runtimeArgs: [], derivedArgs: [], argumentLayout: [],
+                bounds: { spendEffects: ["pay"], maxFee: 1000, layer3Policy: "merkle_allowlist" },
+                cosigner: {
+                  contract: "cosigner1", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+                  publicKeyHex: "aabb", requiredOn: ["spend"],
+                },
+              },
+            }),
+            held({ transaction: rekeyOnlyTxn, authAddress: rekeyOnly }, {
+              address: rekeyOnly, publicKeyHex: "", keyType: "aplane.falcon1024.v1",
+              signingFlow: SIGNING_FLOW_COSIGNED2, cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+              isGenericLsig: false,
+              logicSigResources: { spend: { programBytes: 5240, argumentBytes: 1423, maxOpcodeCost: 20000 } },
+              host: {
+                contract: "bounded2", baseSignatureArgLayout: { count: 1, maxSizes: [1280] },
+                rekey: "spending_key", runtimeArgs: [], derivedArgs: [], argumentLayout: [],
+                bounds: { spendEffects: ["pay"], maxFee: 1000, layer3Policy: "fixed_allowlist" },
+                cosigner: {
+                  contract: "cosigner1", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+                  publicKeyHex: "aabb", requiredOn: ["spending_rekey"],
+                },
+              },
+            }),
+          ],
+        },
+      } as any);
+      assert.equal(result.signedGroup.length, 2);
+      assert.deepEqual(componentTargets, [0]);
+      assert.deepEqual(signPositions, [1]);
+      assert.deepEqual(assembleTargets, [0]);
+      assert.deepEqual(assemblePassthrough, [1]);
+    });
+
+    it("refuses a group with no position that needs the cosigned flow", async () => {
+      const corridor = testAddress(34);
+      const rekeyOnly = testAddress(35);
+      const receiver = testAddress(36);
+      const suggestedParams = {
+        fee: 1000n, minFee: 1000n, firstValid: 1n, lastValid: 100n,
+        genesisHash: new Uint8Array(32), genesisID: "testnet-v1.0", flatFee: true,
+      };
+      const corridorRekey = algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+        sender: corridor, receiver: corridor, amount: 0n, rekeyTo: testAddress(37), suggestedParams,
+      });
+      const rekeyOnlySpend = algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+        sender: rekeyOnly, receiver, amount: 1000n, suggestedParams,
+      });
+      const items = [
+        held({ transaction: corridorRekey, authAddress: corridor }, {
+          address: corridor, publicKeyHex: "", keyType: "aplane.falcon1024.v1",
+          signingFlow: SIGNING_FLOW_COSIGNED2, isGenericLsig: false,
+          host: {
+            contract: "bounded2", baseSignatureArgLayout: { count: 1, maxSizes: [1280] },
+            rekey: "refused", rekeyList: { contract: "rekey_list1", depth: 4 },
+            runtimeArgs: [], derivedArgs: [], argumentLayout: [],
+            bounds: { spendEffects: ["pay"], maxFee: 1000, layer3Policy: "merkle_allowlist" },
+            cosigner: {
+              contract: "cosigner1", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+              publicKeyHex: "aabb", requiredOn: ["spend"],
+            },
+          },
+        }),
+        held({ transaction: rekeyOnlySpend, authAddress: rekeyOnly }, {
+          address: rekeyOnly, publicKeyHex: "", keyType: "aplane.falcon1024.v1",
+          signingFlow: SIGNING_FLOW_COSIGNED2, isGenericLsig: false,
+          host: {
+            contract: "bounded2", baseSignatureArgLayout: { count: 1, maxSizes: [1280] },
+            rekey: "spending_key", runtimeArgs: [], derivedArgs: [], argumentLayout: [],
+            bounds: { spendEffects: ["pay"], maxFee: 1000, layer3Policy: "fixed_allowlist" },
+            cosigner: {
+              contract: "cosigner1", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+              publicKeyHex: "aabb", requiredOn: ["spending_rekey"],
+            },
+          },
+        }),
+      ];
+      for (const item of items) {
+        const user = new SignerClient("http://localhost:11270");
+        (user as any).planRequests = async () => { throw new Error("unexpected /plan"); };
+        (user as any).signRequests = async () => { throw new Error("unexpected /sign"); };
+        await assert.rejects(
+          signCosignedWithHeldKeys({
+            userClient: user,
+            preparedGroup: { transactions: [item] },
+          } as any),
+          /no position that needs the cosigned flow; use sendPrepared or \/sign/,
+        );
+      }
     });
   });
 

@@ -650,6 +650,12 @@ describe("signer API contract fixtures", () => {
     assert.deepEqual(corridor.host?.cosigner?.requiredOn, ["spend"]);
     assert.equal(corridor.host?.contract, "bounded2");
     assert.equal(corridor.host?.rekey, "refused");
+    const rekeyOnly = keys[2];
+    assert.equal(rekeyOnly.signingFlow, "cosigned2");
+    assert.equal(rekeyOnly.host?.rekey, "spending_key");
+    assert.deepEqual(rekeyOnly.host?.cosigner?.requiredOn, ["spending_rekey"]);
+    assert.equal(rekeyOnly.logicSigResources?.spend?.argumentBytes, 1423);
+    assert.equal(rekeyOnly.logicSigResources?.spendingRekey?.argumentBytes, 2846);
 
     mockFetch.mockResolvedValueOnce({
       status: 200,

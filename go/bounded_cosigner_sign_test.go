@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -252,6 +253,213 @@ func TestSignPreparedCosignedGroupSkipsTheCosignerOnAListedRekey(t *testing.T) {
 	}
 	if _, err := componentPathResources(key, "admin_rekey"); err == nil {
 		t.Fatal("an unknown path selected resources")
+	}
+}
+
+func TestSignPreparedCosignedGroupTreatsRekeyOnlySpendAsPrimaryPassthrough(t *testing.T) {
+	corridor := sdkTestAddress(31)
+	rekeyOnly := fakeLogicSigAccount(32)
+	receiver := sdkTestAddress(33)
+
+	var signPositions []int
+	var componentTargets []int
+	var assemblyTargets, assemblyPassthrough []int
+
+	userClient, userServer := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/status":
+			json.NewEncoder(w).Encode(StatusResponse{State: "unlocked", ApprovalWaitSeconds: 60})
+		case "/plan":
+			var req GroupSignRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatalf("decode plan: %v", err)
+			}
+			planned := make([]types.Transaction, len(req.Requests))
+			for i, item := range req.Requests {
+				raw, err := hex.DecodeString(item.TxnBytesHex)
+				if err != nil {
+					t.Fatalf("decode planned txn %d: %v", i, err)
+				}
+				if planned[i], err = decodeCanonicalTxn(raw); err != nil {
+					t.Fatalf("decode canonical txn %d: %v", i, err)
+				}
+				planned[i].Group = types.Digest{}
+			}
+			groupID, err := algocrypto.ComputeGroupID(planned)
+			if err != nil {
+				t.Fatalf("ComputeGroupID: %v", err)
+			}
+			txns := make([]string, len(planned))
+			for i := range planned {
+				planned[i].Group = groupID
+				txns[i] = hex.EncodeToString(encodeTxn(planned[i]))
+			}
+			json.NewEncoder(w).Encode(PlanGroupResponse{
+				Transactions: txns,
+				Mutations: &MutationReport{
+					GroupIDChanged: true, OriginalCount: len(planned), FinalCount: len(planned),
+				},
+			})
+		case "/sign/component":
+			var req ComponentRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatalf("decode base component: %v", err)
+			}
+			for _, target := range req.Targets {
+				componentTargets = append(componentTargets, target.TargetIndex)
+			}
+			json.NewEncoder(w).Encode(ComponentResponse{
+				RequestID: req.RequestID,
+				Components: []Component{{
+					TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: corridor,
+					BaseSignatures: []string{"base-sig"}, AssemblyReceipt: "receipt",
+					SignatureScheme: "aplane.falcon1024.v1", Path: ComponentPathSpend,
+				}},
+			})
+		case "/sign":
+			var req GroupSignRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatalf("decode /sign: %v", err)
+			}
+			for i, item := range req.Requests {
+				if item.AuthAddress != "" {
+					signPositions = append(signPositions, i)
+				}
+			}
+			json.NewEncoder(w).Encode(fakeSigner{}.sign(t, req.Requests))
+		case "/sign/assemble":
+			var req AssemblyRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatalf("decode assemble: %v", err)
+			}
+			for _, target := range req.Targets {
+				assemblyTargets = append(assemblyTargets, target.TargetIndex)
+			}
+			for _, pt := range req.Passthrough {
+				assemblyPassthrough = append(assemblyPassthrough, pt.TargetIndex)
+			}
+			json.NewEncoder(w).Encode(AssemblyResponse{RequestID: req.RequestID, SignedGroup: signedGroupFor(t, req.GroupBytesHex)})
+		default:
+			t.Fatalf("unexpected user path %s", r.URL.Path)
+		}
+	})
+	defer userServer.Close()
+
+	cosignerClient, cosignerServer := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		var req ComponentRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode cosigner component: %v", err)
+		}
+		json.NewEncoder(w).Encode(ComponentResponse{
+			RequestID: req.RequestID,
+			Components: []Component{{
+				Kind: ComponentTargetKindCosigner, TargetIndex: 0, Signature: "cosigner-sig", SignatureScheme: KeyTypeWitnessFalcon1024,
+			}},
+		})
+	})
+	defer cosignerServer.Close()
+
+	var genesisHash types.Digest
+	sp := types.SuggestedParams{
+		Fee: types.MicroAlgos(1000), FirstRoundValid: 1, LastRoundValid: 100,
+		GenesisID: "testnet-v1.0", GenesisHash: genesisHash[:], FlatFee: true,
+	}
+	corridorTxn, err := transaction.MakePaymentTxn(corridor, receiver, 1000, nil, "", sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rekeyOnlyTxn, err := transaction.MakePaymentTxn(rekeyOnly, receiver, 2000, nil, "", sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := signCosignedWithHeldKeys(PreparedCosignedGroupOptions{
+		UserClient: userClient, CosignerClient: cosignerClient, CosignerComponentKey: "COSIGNER_COMPONENT",
+		PreparedGroup: NewPreparedGroup(
+			held(PreparedTransaction{Transaction: &corridorTxn, AuthAddress: corridor}, &KeyInfo{
+				Address: corridor, KeyType: "aplane.falcon1024.v1", AuthorizationKind: AuthorizationKindLogicSig, SigningFlow: SigningFlowCosigned2,
+				CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
+				LogicSigResources:        &LogicSigResourceProfile{Spend: &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 3358, MaxOpcodeCost: 20000}},
+				Host: &HostInfo{
+					Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000},
+					Cosigner: &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpend}},
+				},
+			}),
+			held(PreparedTransaction{Transaction: &rekeyOnlyTxn, AuthAddress: rekeyOnly}, &KeyInfo{
+				Address: rekeyOnly, KeyType: "aplane.falcon1024.v1", AuthorizationKind: AuthorizationKindLogicSig, SigningFlow: SigningFlowCosigned2,
+				CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
+				LogicSigResources:        &LogicSigResourceProfile{Spend: &LogicSigResourceUsage{ProgramBytes: 5240, ArgumentBytes: 1423, MaxOpcodeCost: 20000}},
+				Host: &HostInfo{
+					Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "spending_key",
+					Cosigner: &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpendingRekey}},
+				},
+			}),
+		),
+	})
+	if err != nil {
+		t.Fatalf("SignPreparedCosignedGroup() error = %v", err)
+	}
+	if len(result.SignedGroup) != 2 || result.PrimarySignResponse == nil {
+		t.Fatalf("result = %+v, want 2 signed txns with primary sign response", result)
+	}
+	if !slices.Equal(componentTargets, []int{0}) || !slices.Equal(signPositions, []int{1}) ||
+		!slices.Equal(assemblyTargets, []int{0}) || !slices.Equal(assemblyPassthrough, []int{1}) {
+		t.Fatalf("component=%v sign=%v assembleTargets=%v passthrough=%v", componentTargets, signPositions, assemblyTargets, assemblyPassthrough)
+	}
+}
+
+func TestSignPreparedCosignedGroupRefusesGroupWithNoCosignedPath(t *testing.T) {
+	corridor := sdkTestAddress(34)
+	rekeyOnly := sdkTestAddress(35)
+	receiver := sdkTestAddress(36)
+	var genesisHash types.Digest
+	sp := types.SuggestedParams{
+		Fee: types.MicroAlgos(1000), FirstRoundValid: 1, LastRoundValid: 100,
+		GenesisID: "testnet-v1.0", GenesisHash: genesisHash[:], FlatFee: true,
+	}
+	corridorRekey, err := transaction.MakePaymentTxn(corridor, corridor, 0, nil, "", sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corridorRekey.RekeyTo = verifyTestPayment(t, 37, 37, 0).Sender
+	rekeyOnlySpend, err := transaction.MakePaymentTxn(rekeyOnly, receiver, 1000, nil, "", sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userClient, userServer := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/status" {
+			json.NewEncoder(w).Encode(StatusResponse{State: "unlocked", ApprovalWaitSeconds: 60})
+			return
+		}
+		t.Fatalf("unexpected signer call %s before empty-target refusal", r.URL.Path)
+	})
+	defer userServer.Close()
+
+	for _, tc := range []struct {
+		name  string
+		group PreparedGroup
+	}{
+		{"lone Corridor listed rekey", NewPreparedGroup(held(PreparedTransaction{Transaction: &corridorRekey, AuthAddress: corridor}, &KeyInfo{
+			Address: corridor, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2,
+			Host: &HostInfo{
+				Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "refused",
+				RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
+				Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpend}},
+			},
+		}))},
+		{"lone rekey_only spend", NewPreparedGroup(held(PreparedTransaction{Transaction: &rekeyOnlySpend, AuthAddress: rekeyOnly}, &KeyInfo{
+			Address: rekeyOnly, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2,
+			Host: &HostInfo{
+				Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "spending_key",
+				Cosigner: &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpendingRekey}},
+			},
+		}))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := signCosignedWithHeldKeys(PreparedCosignedGroupOptions{UserClient: userClient, PreparedGroup: tc.group})
+			if err == nil || !strings.Contains(err.Error(), "no position that needs the cosigned flow; use SendPrepared or /sign") {
+				t.Fatalf("SignPreparedCosignedGroup() error = %v, want explicit cosigned-flow refusal", err)
+			}
+		})
 	}
 }
 

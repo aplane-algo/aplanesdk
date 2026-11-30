@@ -284,6 +284,49 @@ describe("sendPrepared", () => {
         assert.equal(flow, want);
       });
     }
+
+    it("routes cosigned2 accounts by required_on path", async () => {
+      const rekeyTarget = algosdk.Address.fromString(fakeAddress(56));
+      const rekeyOnlySpend = fakePayment(51, 55, 100);
+      const rekeyOnlyRekey = fakePayment(51, 51, 0);
+      rekeyOnlyRekey.rekeyTo = rekeyTarget;
+      const corridorSpend = fakePayment(52, 55, 100);
+      const corridorRekey = fakePayment(52, 52, 0);
+      corridorRekey.rekeyTo = rekeyTarget;
+      const missingMeta = fakePayment(53, 55, 100);
+      const signer = new SendSigner([
+        {
+          address: rekeyOnlySpend.sender.toString(),
+          signing_flow: SIGNING_FLOW_COSIGNED2,
+          host: { contract: "bounded2", cosigner: { required_on: ["spending_rekey"] } },
+        },
+        {
+          address: corridorSpend.sender.toString(),
+          signing_flow: SIGNING_FLOW_COSIGNED2,
+          host: { contract: "bounded2", cosigner: { required_on: ["spend"] } },
+        },
+        {
+          address: missingMeta.sender.toString(),
+          signing_flow: SIGNING_FLOW_COSIGNED2,
+          host: { contract: "bounded2", cosigner: {} },
+        },
+      ]);
+      const { client } = fixture(signer);
+      assert.equal((await (client as any).classifySend(preparedFor(rekeyOnlySpend))).flow, "");
+      assert.equal((await (client as any).classifySend(preparedFor(rekeyOnlyRekey))).flow, SIGNING_FLOW_COSIGNED2);
+      assert.equal((await (client as any).classifySend(preparedFor(corridorSpend))).flow, SIGNING_FLOW_COSIGNED2);
+      assert.equal((await (client as any).classifySend(preparedFor(corridorRekey))).flow, "");
+      assert.equal((await (client as any).classifySend(preparedFor(missingMeta))).flow, SIGNING_FLOW_COSIGNED2);
+      assert.equal(
+        (await (client as any).classifySend({
+          transactions: [
+            { transaction: corridorSpend, authAddress: corridorSpend.sender.toString() },
+            { transaction: rekeyOnlySpend, authAddress: rekeyOnlySpend.sender.toString() },
+          ],
+        })).flow,
+        SIGNING_FLOW_COSIGNED2,
+      );
+    });
   });
 
   it("requires algod before contacting the signer", async () => {

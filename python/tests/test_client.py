@@ -2341,6 +2341,171 @@ class TestSignPreparedCosignedGroup:
                 ]),
             )
 
+    def test_mixed_group_signs_rekey_only_spend_as_primary_passthrough(self):
+        corridor = sdk_test_address(31)
+        rekey_only = sdk_test_address(32)
+        receiver = sdk_test_address(33)
+        user = make_client()
+        cosigner = make_client()
+        params = transaction.SuggestedParams(
+            1000, 1, 100, base64.b64encode(bytes(32)).decode(), "testnet-v1.0", flat_fee=True
+        )
+        corridor_txn = transaction.PaymentTxn(corridor, params, receiver, 1000)
+        rekey_only_txn = transaction.PaymentTxn(rekey_only, params, receiver, 2000)
+        planned_txns = transaction.assign_group_id([corridor_txn, rekey_only_txn])
+        planned_hex = [
+            (b"TX" + base64.b64decode(algo_encoding.msgpack_encode(t))).hex()
+            for t in planned_txns
+        ]
+
+        def signed_hex(t):
+            lsig = transaction.LogicSigAccount(bytes.fromhex("033120320312"))
+            return base64.b64decode(
+                algo_encoding.msgpack_encode(transaction.LogicSigTransaction(t, lsig))
+            ).hex()
+
+        captured = {}
+        user.plan_requests = MagicMock(return_value={"transactions": planned_hex})
+
+        def base_component(req):
+            captured["component_targets"] = [t["target_index"] for t in req.targets]
+            return ComponentResponse(
+                request_id="base-id",
+                components=[{
+                    "target_index": 0, "kind": COMPONENT_TARGET_KIND_BASE,
+                    "auth_address": corridor, "base_signatures": ["base-sig"],
+                    "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
+                    "path": "spend",
+                }],
+            )
+
+        user.request_components = MagicMock(side_effect=base_component)
+        cosigner.request_components = MagicMock(return_value=component_response(
+            request_id="cosigner-id",
+            signatures=[component_signature(0, "cosigner-sig", KEY_TYPE_WITNESS_FALCON1024)],
+        ))
+
+        def sign_primary(requests, **_kwargs):
+            captured["sign_positions"] = [i for i, r in enumerate(requests) if r.get("auth_address")]
+            return GroupSignResponse(signed=["", signed_hex(planned_txns[1])])
+
+        user.sign_requests = MagicMock(side_effect=sign_primary)
+
+        def assemble(req):
+            captured["assemble_targets"] = [t.target_index for t in req.targets]
+            captured["assemble_passthrough"] = [p.target_index for p in req.passthrough]
+            return AssemblyResponse(
+                request_id="assembly-id",
+                signed_group=[signed_hex(planned_txns[0]), signed_hex(planned_txns[1])],
+            )
+
+        user.request_assemble = MagicMock(side_effect=assemble)
+        result = sign_prepared_cosigned_group(
+            user_client=user,
+            cosigner_client=cosigner,
+            cosigner_component_key="COSIGNER_COMPONENT",
+            prepared_group=PreparedGroup([
+                held(PreparedTransaction(transaction=corridor_txn, auth_address=corridor), KeyInfo(
+                    address=corridor, key_type="aplane.falcon1024.v1",
+                    signing_flow=SIGNING_FLOW_COSIGNED2,
+                    cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                    logic_sig_resources=LogicSigResourceProfile(spend=LogicSigResourceUsage(5308, 3358, 20000)),
+                    host=HostInfo(
+                        contract="bounded2",
+                        base_signature_arg_layout=HostSignatureArgLayout(count=1, max_sizes=[1280]),
+                        rekey="refused", runtime_args=[], derived_args=[], argument_layout=[],
+                        bounds=HostBoundsInfo(spend_effects=["pay"], max_fee=1000, layer3_policy="merkle_allowlist"),
+                        cosigner=HostCosignerInfo(
+                            contract="cosigner1", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                            public_key_hex="aabb", required_on=["spend"],
+                        ),
+                    ),
+                )),
+                held(PreparedTransaction(transaction=rekey_only_txn, auth_address=rekey_only), KeyInfo(
+                    address=rekey_only, key_type="aplane.falcon1024.v1",
+                    signing_flow=SIGNING_FLOW_COSIGNED2,
+                    cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                    logic_sig_resources=LogicSigResourceProfile(spend=LogicSigResourceUsage(5240, 1423, 20000)),
+                    host=HostInfo(
+                        contract="bounded2",
+                        base_signature_arg_layout=HostSignatureArgLayout(count=1, max_sizes=[1280]),
+                        rekey="spending_key", runtime_args=[], derived_args=[], argument_layout=[],
+                        bounds=HostBoundsInfo(spend_effects=["pay"], max_fee=1000, layer3_policy="fixed_allowlist"),
+                        cosigner=HostCosignerInfo(
+                            contract="cosigner1", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                            public_key_hex="aabb", required_on=["spending_rekey"],
+                        ),
+                    ),
+                )),
+            ]),
+        )
+        assert len(result.signed_group) == 2
+        assert captured == {
+            "component_targets": [0],
+            "sign_positions": [1],
+            "assemble_targets": [0],
+            "assemble_passthrough": [1],
+        }
+
+    def test_refuses_group_with_no_cosigned_path(self):
+        corridor = sdk_test_address(34)
+        rekey_only = sdk_test_address(35)
+        receiver = sdk_test_address(36)
+        params = transaction.SuggestedParams(
+            1000, 1, 100, base64.b64encode(bytes(32)).decode(), "testnet-v1.0", flat_fee=True
+        )
+        corridor_rekey = transaction.PaymentTxn(corridor, params, corridor, 0, rekey_to=sdk_test_address(37))
+        rekey_only_spend = transaction.PaymentTxn(rekey_only, params, receiver, 1000)
+
+        cases = [
+            held(
+                PreparedTransaction(transaction=corridor_rekey, auth_address=corridor),
+                KeyInfo(
+                    address=corridor, key_type="aplane.falcon1024.v1",
+                    signing_flow=SIGNING_FLOW_COSIGNED2,
+                    host=HostInfo(
+                        contract="bounded2",
+                        base_signature_arg_layout=HostSignatureArgLayout(count=1, max_sizes=[1280]),
+                        rekey="refused", runtime_args=[], derived_args=[], argument_layout=[],
+                        bounds=HostBoundsInfo(spend_effects=["pay"], max_fee=1000, layer3_policy="merkle_allowlist"),
+                        cosigner=HostCosignerInfo(
+                            contract="cosigner1", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                            public_key_hex="aabb", required_on=["spend"],
+                        ),
+                    ),
+                ),
+            ),
+            held(
+                PreparedTransaction(transaction=rekey_only_spend, auth_address=rekey_only),
+                KeyInfo(
+                    address=rekey_only, key_type="aplane.falcon1024.v1",
+                    signing_flow=SIGNING_FLOW_COSIGNED2,
+                    host=HostInfo(
+                        contract="bounded2",
+                        base_signature_arg_layout=HostSignatureArgLayout(count=1, max_sizes=[1280]),
+                        rekey="spending_key", runtime_args=[], derived_args=[], argument_layout=[],
+                        bounds=HostBoundsInfo(spend_effects=["pay"], max_fee=1000, layer3_policy="fixed_allowlist"),
+                        cosigner=HostCosignerInfo(
+                            contract="cosigner1", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                            public_key_hex="aabb", required_on=["spending_rekey"],
+                        ),
+                    ),
+                ),
+            ),
+        ]
+        for item in cases:
+            user = make_client()
+            user.plan_requests = MagicMock(side_effect=AssertionError("unexpected /plan"))
+            user.sign_requests = MagicMock(side_effect=AssertionError("unexpected /sign"))
+            with pytest.raises(
+                ValueError,
+                match="no position that needs the cosigned flow; use send_prepared or /sign",
+            ):
+                sign_prepared_cosigned_group(
+                    user_client=user,
+                    prepared_group=PreparedGroup([item]),
+                )
+
     def test_prepared_group_names_the_position_of_a_bad_primary(self):
         """A held primary takes no size hint; the error names its index."""
         account = sdk_test_address(1)

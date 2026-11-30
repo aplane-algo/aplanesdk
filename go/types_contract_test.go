@@ -236,8 +236,8 @@ func TestBoundedInventoryUsesStructuredResources(t *testing.T) {
 	if err := json.Unmarshal(raw, &response); err != nil {
 		t.Fatalf("decode bounded keys fixture: %v", err)
 	}
-	if len(response.Keys) != 2 {
-		t.Fatalf("bounded key count = %d, want 2", len(response.Keys))
+	if len(response.Keys) != 3 {
+		t.Fatalf("bounded key count = %d, want 3", len(response.Keys))
 	}
 	key := response.Keys[0]
 	if key.SigningFlow != "" {
@@ -280,6 +280,18 @@ func TestBoundedInventoryUsesStructuredResources(t *testing.T) {
 	}
 	if corridor.Host.Contract != "bounded2" || corridor.Host.Rekey != "refused" {
 		t.Fatalf("Corridor contract/rekey = %q/%q, want bounded2/refused", corridor.Host.Contract, corridor.Host.Rekey)
+	}
+
+	rekeyOnly := response.Keys[2]
+	if rekeyOnly.SigningFlow != SigningFlowCosigned2 || rekeyOnly.Host == nil || rekeyOnly.Host.Cosigner == nil {
+		t.Fatalf("rekey-only key = %+v, want cosigned2 with cosigner metadata", rekeyOnly)
+	}
+	if !reflect.DeepEqual(rekeyOnly.Host.Cosigner.RequiredOn, []string{ComponentPathSpendingRekey}) || rekeyOnly.Host.Rekey != "spending_key" {
+		t.Fatalf("rekey-only required_on/rekey = %v/%q, want [spending_rekey]/spending_key", rekeyOnly.Host.Cosigner.RequiredOn, rekeyOnly.Host.Rekey)
+	}
+	if rekeyOnly.LogicSigResources == nil || rekeyOnly.LogicSigResources.Spend == nil || rekeyOnly.LogicSigResources.Spend.ArgumentBytes != 1423 ||
+		rekeyOnly.LogicSigResources.SpendingRekey == nil || rekeyOnly.LogicSigResources.SpendingRekey.ArgumentBytes != 2846 {
+		t.Fatalf("rekey-only resources = %+v", rekeyOnly.LogicSigResources)
 	}
 
 	raw, err = os.ReadFile(sdkContractFixturePath(t, "keytypes_response_bounded.json"))
