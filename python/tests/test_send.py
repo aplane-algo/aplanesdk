@@ -23,7 +23,7 @@ from aplanesdk import (
     KEY_TYPE_WITNESS_FALCON1024,
     SEND_OUTCOME_CONFIRMED,
     SEND_OUTCOME_SUBMITTED,
-    SIGNING_FLOW_COSIGNED1,
+    SIGNING_FLOW_COSIGNED2,
     SIGNING_FLOW_ROTATING1,
     KeyNotFoundError,
     PreparedGroup,
@@ -254,7 +254,7 @@ def _refusal_cases():
         ),
         (
             "unknown flow beside a cosigned account",
-            [key(sender, SIGNING_FLOW_COSIGNED1), key(holder, "future9")],
+            [key(sender, SIGNING_FLOW_COSIGNED2), key(holder, "future9")],
             PreparedGroup(
                 [
                     PreparedTransaction(transaction=txn, auth_address=sender),
@@ -314,8 +314,8 @@ def test_send_prepared_refuses_before_signing(fakes, keys, group, want, text):
     "first_flow,second_flow,want",
     [
         ("", "", ""),
-        (SIGNING_FLOW_COSIGNED1, "", SIGNING_FLOW_COSIGNED1),
-        ("", SIGNING_FLOW_COSIGNED1, SIGNING_FLOW_COSIGNED1),
+        (SIGNING_FLOW_COSIGNED2, "", SIGNING_FLOW_COSIGNED2),
+        ("", SIGNING_FLOW_COSIGNED2, SIGNING_FLOW_COSIGNED2),
     ],
     ids=["two ordinary", "cosigned first", "cosigned last"],
 )
@@ -755,6 +755,7 @@ class CosignedFixture:
             "cosigner": {
                 "component_key_type": cosigner_key_type,
                 "public_key_hex": "aabb",
+                "required_on": ["spend", "spending_rekey"] if rekey_path else ["spend"],
             },
         }
         if rekey_path:
@@ -762,7 +763,7 @@ class CosignedFixture:
             authorization["rekey_list"] = {"contract": "rekey_list1", "depth": 4}
         bounded_key = key(
             self.bounded,
-            SIGNING_FLOW_COSIGNED1,
+            SIGNING_FLOW_COSIGNED2,
             key_type="aplane.falcon1024.v1",
             logic_sig_resources={"spend": usage, "spending_rekey": usage, "listed_rekey": usage},
             cosigner_component_key_type=cosigner_key_type,
@@ -886,7 +887,7 @@ def test_send_prepared_cosigned_group(fakes):
         cosigner_client=fixture.cosigner_client, cosigner_component_key="COSIGNER_COMPONENT"
     )
 
-    assert result.flow == SIGNING_FLOW_COSIGNED1
+    assert result.flow == SIGNING_FLOW_COSIGNED2
     assert result.cosigned is not None and result.cosigned.bounded_assembly_response is not None
     assert fixture.cosigner_calls == 1
     assert fixture.node.submissions() == [b"".join(result.signed_group)]

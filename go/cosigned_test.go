@@ -185,6 +185,48 @@ func TestSignPreparedCosignedGroupRejectsUnsupportedSigningFlow(t *testing.T) {
 	}
 }
 
+func TestSignPreparedCosignedGroupRequiresCosignerRequiredOn(t *testing.T) {
+	var genesisHash types.Digest
+	sp := types.SuggestedParams{
+		Fee: types.MicroAlgos(1000), FirstRoundValid: 1, LastRoundValid: 100,
+		GenesisID: "testnet-v1.0", GenesisHash: genesisHash[:], FlatFee: true,
+	}
+	cosigned := sdkTestAddress(1)
+	txn, err := transaction.MakePaymentTxn(cosigned, sdkTestAddress(2), 1000, nil, "", sp)
+	if err != nil {
+		t.Fatalf("MakePaymentTxn() error = %v", err)
+	}
+	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/status" {
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+		json.NewEncoder(w).Encode(StatusResponse{State: "unlocked"})
+	})
+	defer server.Close()
+	_, err = signCosignedWithHeldKeys(PreparedCosignedGroupOptions{
+		UserClient: client,
+		PreparedGroup: NewPreparedGroup(held(PreparedTransaction{
+			Transaction: &txn,
+			AuthAddress: cosigned,
+		}, &KeyInfo{
+			Address:                  cosigned,
+			KeyType:                  "aplane.falcon1024.v1",
+			SigningFlow:              SigningFlowCosigned2,
+			CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
+			LogicSigResources: &LogicSigResourceProfile{
+				Spend: &LogicSigResourceUsage{ProgramBytes: 1612, ArgumentBytes: 1423, MaxOpcodeCost: 20000},
+			},
+			Host: &HostInfo{
+				Contract: HostContractPlain1,
+				Cosigner: &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb"},
+			},
+		})),
+	})
+	if err == nil || !strings.Contains(err.Error(), "host cosigner required_on metadata is required") {
+		t.Fatalf("SignPreparedCosignedGroup() error = %v, want required_on metadata rejection", err)
+	}
+}
+
 // cosigner1, the retired dedicated cosigned flow, is an unknown flow like any
 // other: the prepared flow refuses the key before it sends any request.
 func TestSignPreparedCosignedGroupRefusesCosigner1AsUnknown(t *testing.T) {

@@ -586,7 +586,7 @@ def test_bounded_inventory_projects_layer3_policy():
         spend="required", spending_rekey="required", listed_rekey="required"
     )
     corridor = keys[1]
-    assert corridor.signing_flow == "cosigned1"
+    assert corridor.signing_flow == "cosigned2"
     assert corridor.cosigner_component_key_type == "aplane.witness-falcon1024.v1"
     assert corridor.host.cosigner.public_key_hex
     assert corridor.host.cosigner.component_key_id
@@ -606,7 +606,7 @@ def test_bounded_inventory_projects_layer3_policy():
     assert key_type.host.contract == "bounded2"
     assert key_type.host.rekey == "refused"
     corridor_type = key_types[1]
-    assert corridor_type.signing_flow == "cosigned1"
+    assert corridor_type.signing_flow == "cosigned2"
     assert corridor_type.cosigner_component_key_types == ["aplane.witness-falcon1024.v1"]
     assert corridor_type.host.cosigner.required_on == ["spend"]
     assert corridor_type.host.rekey == "refused"
@@ -624,6 +624,26 @@ def test_bounded_inventory_projects_layer3_policy():
         "aplane.witness-falcon1024.v1",
         "aplane.witness-ed25519.v1",
     ]
+
+
+def test_component_needs_cosigner_for():
+    from aplanesdk import (
+        COMPONENT_PATH_LISTED_REKEY,
+        COMPONENT_PATH_SPEND,
+        COMPONENT_PATH_SPENDING_REKEY,
+        component_needs_cosigner_for,
+    )
+
+    assert component_needs_cosigner_for({"path": COMPONENT_PATH_SPEND}, [COMPONENT_PATH_SPEND, COMPONENT_PATH_SPENDING_REKEY]) is True
+    assert component_needs_cosigner_for({"path": COMPONENT_PATH_SPENDING_REKEY}, [COMPONENT_PATH_SPEND, COMPONENT_PATH_SPENDING_REKEY]) is True
+    assert component_needs_cosigner_for({"path": COMPONENT_PATH_LISTED_REKEY}, [COMPONENT_PATH_SPEND, COMPONENT_PATH_SPENDING_REKEY]) is False
+    assert component_needs_cosigner_for({"path": COMPONENT_PATH_SPEND}, [COMPONENT_PATH_SPEND]) is True
+    assert component_needs_cosigner_for({"path": COMPONENT_PATH_SPENDING_REKEY}, [COMPONENT_PATH_SPEND]) is False
+    assert component_needs_cosigner_for({"path": COMPONENT_PATH_LISTED_REKEY}, [COMPONENT_PATH_SPEND]) is False
+    assert component_needs_cosigner_for({"path": COMPONENT_PATH_SPEND}, [COMPONENT_PATH_SPENDING_REKEY]) is False
+    assert component_needs_cosigner_for({"path": COMPONENT_PATH_SPENDING_REKEY}, [COMPONENT_PATH_SPENDING_REKEY]) is True
+    assert component_needs_cosigner_for({"path": COMPONENT_PATH_LISTED_REKEY}, [COMPONENT_PATH_SPENDING_REKEY]) is False
+    assert component_needs_cosigner_for({}, [COMPONENT_PATH_SPEND]) is False
 
 
 def test_status_tolerates_fields_from_a_newer_signer():

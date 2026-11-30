@@ -10,10 +10,10 @@ import { SignerError } from "./errors.js";
 
 /**
  * Cosigned account choreography: a target may be a spend or a rekey, and each
- * base component names the path the signer classified. A listed rekey takes no
- * cosigner component. It replaces bounded-cosigner1, which carried spends only.
+ * base component names the path the signer classified; whether that path needs
+ * a cosigner component comes from the account's host.cosigner.required_on.
  */
-export const SIGNING_FLOW_COSIGNED1 = "cosigned1";
+export const SIGNING_FLOW_COSIGNED2 = "cosigned2";
 
 /** A bounded host's contract: it has bounds, and so a fee ceiling. */
 export const HOST_CONTRACT_BOUNDED2 = "bounded2";
@@ -194,9 +194,9 @@ export interface KeyInfo {
    * accounts. Never infer Ed25519 from an absent value.
    */
   authorizationKind?: AuthorizationKind;
-  /** Signing choreography label (e.g. "cosigned1"); empty/absent = plain /sign path */
+  /** Signing choreography label (e.g. "cosigned2"); empty/absent = plain /sign path */
   signingFlow?: string;
-  /** Cosigner component key type for signing flow "cosigned1" */
+  /** Cosigner component key type for signing flow "cosigned2" */
   cosignerComponentKeyType?: string;
   /** Independent LogicSig resources by authorization path. */
   logicSigResources?: LogicSigResourceProfile;
@@ -394,7 +394,7 @@ export interface KeyTypeInfo {
   mnemonicImport?: boolean;
   /** Mnemonic scheme name */
   mnemonicScheme?: string;
-  /** Signing choreography label (e.g. "cosigned1"); empty/absent = plain /sign path */
+  /** Signing choreography label (e.g. "cosigned2"); empty/absent = plain /sign path */
   signingFlow?: string;
   /**
    * The cosigner key types an account of this type can take: one for a fixed
@@ -696,16 +696,19 @@ export interface Component {
   runtime_args?: Record<string, string>;
   assembly_receipt?: string;
   /**
-   * The path the signer classified a base target on. A listed rekey
-   * takes no cosigner component; it routes the request only, since assembly
-   * classifies again.
+   * The path the signer classified a base target on. Whether it takes a
+   * cosigner component comes from host.cosigner.required_on; it routes the
+   * request only, since assembly classifies again.
    */
   path?: ComponentPath;
 }
 
-/** Whether a base component's path takes a cosigner component. */
-export function componentNeedsCosigner(component: Component): boolean {
-  return component.path !== COMPONENT_PATH_LISTED_REKEY;
+/** Whether a base component's path takes a cosigner component under requiredOn. */
+export function componentNeedsCosignerFor(
+  component: Component,
+  requiredOn: readonly string[],
+): boolean {
+  return component.path !== undefined && requiredOn.includes(component.path);
 }
 
 export interface ComponentResponse {

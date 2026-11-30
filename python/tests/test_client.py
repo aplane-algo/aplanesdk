@@ -51,7 +51,7 @@ from aplanesdk.signer import (
     COMPONENT_TARGET_KIND_BASE,
     COMPONENT_PATH_LISTED_REKEY,
     KEY_TYPE_WITNESS_FALCON1024,
-    SIGNING_FLOW_COSIGNED1,
+    SIGNING_FLOW_COSIGNED2,
     EnrollmentError,
     EnrollmentResult,
     request_enrollment,
@@ -1479,7 +1479,7 @@ class TestSignPreparedCosignedGroup:
         signer_key = KeyInfo(
             address=cosigned,
             key_type="aplane.falcon1024.v1",
-            signing_flow=SIGNING_FLOW_COSIGNED1,
+            signing_flow=SIGNING_FLOW_COSIGNED2,
             cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
             logic_sig_resources=LogicSigResourceProfile(
                 spend=LogicSigResourceUsage(1612, 1423, 20000)
@@ -1769,7 +1769,7 @@ class TestSignPreparedCosignedGroup:
         key = KeyInfo(
             address=bounded,
             key_type="aplane.falcon1024.v1",
-            signing_flow=SIGNING_FLOW_COSIGNED1,
+            signing_flow=SIGNING_FLOW_COSIGNED2,
             cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
             logic_sig_resources=LogicSigResourceProfile(
                 spend=LogicSigResourceUsage(5308, 3358, 20000),
@@ -1790,6 +1790,7 @@ class TestSignPreparedCosignedGroup:
                     contract="cosigner1",
                     component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                     public_key_hex="aabb",
+                    required_on=["spend", "spending_rekey"],
                 ),
                 rekey_list=HostRekeyListInfo(contract="rekey_list1", depth=4),
             ),
@@ -1837,7 +1838,7 @@ class TestSignPreparedCosignedGroup:
             return KeyInfo(
                 address=address,
                 key_type="aplane.falcon1024.v1",
-                signing_flow=SIGNING_FLOW_COSIGNED1,
+                signing_flow=SIGNING_FLOW_COSIGNED2,
                 cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                 logic_sig_resources=LogicSigResourceProfile(
                     spend=LogicSigResourceUsage(5308, 3358, 20000),
@@ -1855,6 +1856,7 @@ class TestSignPreparedCosignedGroup:
                         contract="cosigner1",
                         component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                         public_key_hex="aabb",
+                        required_on=["spend", "spending_rekey"],
                     ),
                     rekey_list=HostRekeyListInfo(contract="rekey_list1", depth=4),
                 ),
@@ -2023,7 +2025,7 @@ class TestSignPreparedCosignedGroup:
                 ), KeyInfo(
                         address=bounded,
                         key_type="aplane.falcon1024.v1",
-                        signing_flow=SIGNING_FLOW_COSIGNED1,
+                        signing_flow=SIGNING_FLOW_COSIGNED2,
                         cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                         logic_sig_resources=LogicSigResourceProfile(
                             spend=LogicSigResourceUsage(5308, 3358, 20000)
@@ -2044,6 +2046,7 @@ class TestSignPreparedCosignedGroup:
                                 contract="cosigner1",
                                 component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                                 public_key_hex="aabb",
+                                required_on=["spend"],
                             ),
                         ),
                     ))
@@ -2207,7 +2210,7 @@ class TestSignPreparedCosignedGroup:
                             address=bounded,
                             key_type="aplane.falcon1024.v1",
                             authorization_kind=AUTHORIZATION_KIND_LOGIC_SIG,
-                            signing_flow=SIGNING_FLOW_COSIGNED1,
+                            signing_flow=SIGNING_FLOW_COSIGNED2,
                             cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                             logic_sig_resources=LogicSigResourceProfile(
                                 spend=LogicSigResourceUsage(5308, 3358, 20000)
@@ -2228,6 +2231,7 @@ class TestSignPreparedCosignedGroup:
                                     contract="cosigner1",
                                     component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                                     public_key_hex="aabb",
+                                    required_on=["spend"],
                                 ),
                             ),
                         )),
@@ -2287,6 +2291,51 @@ class TestSignPreparedCosignedGroup:
                             signing_flow="cosigner2",
                             logic_sig_resources=LogicSigResourceProfile(
                                 spend=LogicSigResourceUsage(1612, 1423, 20000)
+                            ),
+                        ))
+                ]),
+            )
+
+    def test_prepared_group_requires_cosigner_required_on(self):
+        cosigned = sdk_test_address(1)
+        receiver = sdk_test_address(2)
+        user = MagicMock()
+        params = transaction.SuggestedParams(
+            1000,
+            1,
+            100,
+            base64.b64encode(bytes(32)).decode(),
+            "testnet-v1.0",
+            flat_fee=True,
+        )
+        txn = transaction.PaymentTxn(cosigned, params, receiver, 1000)
+        with pytest.raises(ValueError, match="host cosigner required_on metadata is required"):
+            sign_prepared_cosigned_group(
+                user_client=user,
+                prepared_group=PreparedGroup([
+                    held(PreparedTransaction(
+                        transaction=txn,
+                        auth_address=cosigned,
+                    ), KeyInfo(
+                            address=cosigned,
+                            key_type="aplane.falcon1024.v1",
+                            signing_flow=SIGNING_FLOW_COSIGNED2,
+                            cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                            logic_sig_resources=LogicSigResourceProfile(
+                                spend=LogicSigResourceUsage(1612, 1423, 20000)
+                            ),
+                            host=HostInfo(
+                                contract="plain1",
+                                base_signature_arg_layout=HostSignatureArgLayout(count=1, max_sizes=[1280]),
+                                rekey="refused",
+                                runtime_args=[],
+                                derived_args=[],
+                                argument_layout=[],
+                                cosigner=HostCosignerInfo(
+                                    contract="cosigner1",
+                                    component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                                    public_key_hex="aabb",
+                                ),
                             ),
                         ))
                 ]),

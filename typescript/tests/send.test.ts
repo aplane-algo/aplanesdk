@@ -24,7 +24,7 @@ import {
   errorText,
 } from "../src/errors.js";
 import {
-  SIGNING_FLOW_COSIGNED1,
+  SIGNING_FLOW_COSIGNED2,
   SIGNING_FLOW_ROTATING1,
   KEY_TYPE_WITNESS_FALCON1024,
   type AssemblyRequest,
@@ -200,7 +200,7 @@ describe("sendPrepared", () => {
       {
         name: "unknown flow beside a cosigned account",
         keys: [
-          { address: sender, signing_flow: SIGNING_FLOW_COSIGNED1 },
+          { address: sender, signing_flow: SIGNING_FLOW_COSIGNED2 },
           { address: holder, signing_flow: "future9" },
         ],
         group: {
@@ -270,8 +270,8 @@ describe("sendPrepared", () => {
     };
     const cases: Array<[string, string | undefined, string | undefined, string]> = [
       ["two ordinary", undefined, undefined, ""],
-      ["cosigned first", SIGNING_FLOW_COSIGNED1, undefined, SIGNING_FLOW_COSIGNED1],
-      ["cosigned last", undefined, SIGNING_FLOW_COSIGNED1, SIGNING_FLOW_COSIGNED1],
+      ["cosigned first", SIGNING_FLOW_COSIGNED2, undefined, SIGNING_FLOW_COSIGNED2],
+      ["cosigned last", undefined, SIGNING_FLOW_COSIGNED2, SIGNING_FLOW_COSIGNED2],
     ];
     for (const [name, firstFlow, secondFlow, want] of cases) {
       it(name, async () => {
@@ -1474,7 +1474,7 @@ function cosignedKey(address: string): WireKey {
   return {
     address,
     key_type: "aplane.falcon1024.v1",
-    signing_flow: SIGNING_FLOW_COSIGNED1,
+    signing_flow: SIGNING_FLOW_COSIGNED2,
     logic_sig_resources: {
       spend: { program_bytes: 5308, argument_bytes: 3358, max_opcode_cost: 20000 },
     },
@@ -1482,7 +1482,7 @@ function cosignedKey(address: string): WireKey {
     host: {
       contract: "bounded2",
       bounds: { spend_effects: ["pay"], max_fee: 1000, layer3_policy: "none" },
-      cosigner: { component_key_type: KEY_TYPE_WITNESS_FALCON1024, public_key_hex: "aabb" },
+      cosigner: { component_key_type: KEY_TYPE_WITNESS_FALCON1024, public_key_hex: "aabb", required_on: ["spend"] },
     },
   };
 }
@@ -1491,6 +1491,7 @@ function cosignedKey(address: string): WireKey {
 function listedRekeyKey(key: WireKey): void {
   (key.host as any).rekey = "spending_key";
   (key.host as any).rekey_list = { contract: "rekey_list1", depth: 4, root: "00".repeat(32) };
+  (key.host as any).cosigner.required_on = ["spend", "spending_rekey"];
   (key.logic_sig_resources as any).spending_rekey = { program_bytes: 5308, argument_bytes: 3358, max_opcode_cost: 20000 };
   (key.logic_sig_resources as any).listed_rekey = { program_bytes: 5308, argument_bytes: 3500, max_opcode_cost: 20000 };
 }
@@ -1614,7 +1615,7 @@ describe("sendPrepared with a cosigned account", () => {
       cosignerClient,
       cosignerComponentKey: "COSIGNER_COMPONENT",
     });
-    assert.equal(result.flow, SIGNING_FLOW_COSIGNED1);
+    assert.equal(result.flow, SIGNING_FLOW_COSIGNED2);
     assert.ok(result.cosigned?.boundedAssemblyResponse, "want result.cosigned?.boundedAssemblyResponse");
     assert.equal(cosignerCalls(), 1);
     assert.equal(node.submitted.length, 1);

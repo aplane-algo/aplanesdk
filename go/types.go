@@ -5,6 +5,7 @@ package aplane
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -150,8 +151,9 @@ type Component struct {
 	RuntimeArgs     map[string]string   `json:"runtime_args,omitempty"`
 	AssemblyReceipt string              `json:"assembly_receipt,omitempty"`
 	// Path is the path the signer classified a base target on: spend,
-	// spending_rekey or listed_rekey. A listed rekey takes no cosigner
-	// component. It routes the request only: assembly classifies again.
+	// spending_rekey or listed_rekey. Whether it takes a cosigner component
+	// comes from the account's host.cosigner.required_on. It routes the
+	// request only: assembly classifies again.
 	Path string `json:"path,omitempty"`
 }
 
@@ -163,10 +165,11 @@ const (
 	ComponentPathListedRekey   = "listed_rekey"
 )
 
-// NeedsCosigner reports whether a base component's path takes a cosigner
-// component. A path this SDK does not name fails validation first.
-func (c Component) NeedsCosigner() bool {
-	return c.Path != ComponentPathListedRekey
+// NeedsCosignerFor reports whether a base component's path takes a cosigner
+// component under the account's host.cosigner.required_on list. A path this
+// SDK does not name fails validation first.
+func (c Component) NeedsCosignerFor(requiredOn []string) bool {
+	return slices.Contains(requiredOn, c.Path)
 }
 
 type ComponentResponse struct {
@@ -723,13 +726,12 @@ type KeyTypeInfo struct {
 	RuntimeArgs      []RuntimeArg    `json:"runtime_args"`
 }
 
-// SigningFlowCosigned1 names the cosigned account choreography: user-signer base
+// SigningFlowCosigned2 names the cosigned account choreography: user-signer base
 // release, cosigner component signing, and source-bound assembly. A target may
 // be a spend or a rekey. Each base component names the path the signer
-// classified; a listed rekey needs no cosigner component, so the SDK asks the
-// cosigner for every other target only. It replaces bounded-cosigner1, which
-// carried spends only.
-const SigningFlowCosigned1 = "cosigned1"
+// classified, and whether that path needs a cosigner component comes from the
+// account's host.cosigner.required_on.
+const SigningFlowCosigned2 = "cosigned2"
 
 // SigningFlowRotating1 names the rotating account choreography
 // (/sign/rotating/prepare then /sign/rotating/sign), in which the signer

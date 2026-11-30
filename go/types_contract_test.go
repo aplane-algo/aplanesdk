@@ -267,7 +267,7 @@ func TestBoundedInventoryUsesStructuredResources(t *testing.T) {
 	}
 
 	corridor := response.Keys[1]
-	if corridor.SigningFlow != SigningFlowCosigned1 ||
+	if corridor.SigningFlow != SigningFlowCosigned2 ||
 		corridor.CosignerComponentKeyType != KeyTypeWitnessFalcon1024 {
 		t.Fatalf("Corridor routing = %q/%q, want bounded cosigner flow", corridor.SigningFlow, corridor.CosignerComponentKeyType)
 	}
@@ -300,7 +300,7 @@ func TestBoundedInventoryUsesStructuredResources(t *testing.T) {
 		}
 	}
 	corridorType := keyTypes.KeyTypes[1]
-	if corridorType.SigningFlow != SigningFlowCosigned1 ||
+	if corridorType.SigningFlow != SigningFlowCosigned2 ||
 		!reflect.DeepEqual(corridorType.CosignerComponentKeyTypes, []string{KeyTypeWitnessFalcon1024}) ||
 		corridorType.Host == nil || corridorType.Host.Cosigner == nil {
 		t.Fatalf("Corridor key type routing = %+v, want bounded cosigner metadata", corridorType)
@@ -491,7 +491,7 @@ func TestGoSDKContractCosignerKeyMetadata(t *testing.T) {
 		t.Fatalf("plain host AuthorizationKind = %q, want %q", got, AuthorizationKindLogicSig)
 	}
 	// A plain host has no fee ceiling: max_fee is absent, never zero.
-	if key.SigningFlow != SigningFlowCosigned1 || key.Host == nil ||
+	if key.SigningFlow != SigningFlowCosigned2 || key.Host == nil ||
 		key.Host.Contract != HostContractPlain1 || key.Host.Bounds != nil {
 		t.Fatalf("plain host key = %+v", key)
 	}
@@ -730,4 +730,34 @@ func computeContractHashes(t *testing.T) map[string]string {
 		hashes[entry.Name()] = hex.EncodeToString(sum[:])
 	}
 	return hashes
+}
+
+func TestComponentNeedsCosignerFor(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		requiredOn []string
+		want       map[string]bool
+	}{
+		{
+			name:       "spend_and_rekey",
+			requiredOn: []string{ComponentPathSpend, ComponentPathSpendingRekey},
+			want:       map[string]bool{ComponentPathSpend: true, ComponentPathSpendingRekey: true, ComponentPathListedRekey: false},
+		},
+		{
+			name:       "spend_only",
+			requiredOn: []string{ComponentPathSpend},
+			want:       map[string]bool{ComponentPathSpend: true, ComponentPathSpendingRekey: false, ComponentPathListedRekey: false},
+		},
+		{
+			name:       "rekey_only",
+			requiredOn: []string{ComponentPathSpendingRekey},
+			want:       map[string]bool{ComponentPathSpend: false, ComponentPathSpendingRekey: true, ComponentPathListedRekey: false},
+		},
+	} {
+		for path, want := range tc.want {
+			if got := (Component{Path: path}).NeedsCosignerFor(tc.requiredOn); got != want {
+				t.Fatalf("%s path %s: NeedsCosignerFor(%v) = %v, want %v", tc.name, path, tc.requiredOn, got, want)
+			}
+		}
+	}
 }

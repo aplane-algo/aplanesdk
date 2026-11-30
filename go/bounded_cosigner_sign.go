@@ -7,12 +7,13 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
-// signPreparedCosignedGroup is the cosigned1 choreography behind
+// signPreparedCosignedGroup is the cosigned2 choreography behind
 // SignPreparedCosignedGroup, for a prepared group with one or more cosigned
 // targets.
 func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOptions) (*CosignedSignResult, error) {
@@ -60,7 +61,7 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 		appCallInfo[i] = item.AppCallInfo
 
 		switch key.SigningFlow {
-		case SigningFlowCosigned1:
+		case SigningFlowCosigned2:
 			resources, err := selectedPreparedResources(key, item.Transaction)
 			if err != nil {
 				return nil, fmt.Errorf("prepared transaction %d: %w", i, err)
@@ -78,6 +79,10 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 			if key.Host == nil {
 				return nil, fmt.Errorf("prepared transaction %d: host metadata is required", i)
 			}
+			if key.Host.Cosigner == nil || len(key.Host.Cosigner.RequiredOn) == 0 {
+				return nil, fmt.Errorf("prepared transaction %d: host cosigner required_on metadata is required", i)
+			}
+			requiredOn := slices.Clone(key.Host.Cosigner.RequiredOn)
 			maxFee, hasCeiling, err := boundedFeeCeiling(key.Host)
 			if err != nil {
 				return nil, fmt.Errorf("prepared transaction %d: %w", i, err)
@@ -85,14 +90,17 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 			if hasCeiling {
 				targetMaxFees[i] = maxFee
 			}
+			maySkipCosigner := (!item.Transaction.RekeyTo.IsZero() && (key.Host.RekeyList != nil || !slices.Contains(requiredOn, ComponentPathSpendingRekey))) ||
+				(item.Transaction.RekeyTo.IsZero() && !slices.Contains(requiredOn, ComponentPathSpend))
 			targets = append(targets, cosignedSignTarget{
 				TargetIndex:              i,
 				CosignedAccount:          item.AuthAddress,
 				CosignerPublicKeyHex:     boundedCosignerPublicKey(key),
 				CosignerComponentKeyType: boundedCosignerComponentKeyType(key),
+				CosignerRequiredOn:       requiredOn,
 				LogicSigResources:        resources,
 				AppCallInfo:              item.AppCallInfo,
-				MayTakeListedPath:        !item.Transaction.RekeyTo.IsZero() && key.Host.RekeyList != nil,
+				MaySkipCosigner:          maySkipCosigner,
 			})
 		default:
 			if key.SigningFlow != "" {
@@ -122,12 +130,13 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 	}
 	// Every cosigner a target is sure to need is found before anything is
 	// asked to sign, so a cosigner that cannot be found fails the call with
-	// nothing signed. A target that may take the listed path needs none if
-	// it does, and the listed rekey must work with no cosigner at all, so its
+	// nothing signed. A target that may skip the cosigner (a rekey on an
+	// account with a rekey-to list, or a path outside host.cosigner.required_on)
+	// must work with no cosigner at all if it takes an uncosigned path, so its
 	// cosigner is found only once its base component says it needs one.
 	resolved := make(map[int]resolvedCosigner, len(targets))
 	for _, target := range inResolveOrder(targets) {
-		if target.MayTakeListedPath {
+		if target.MaySkipCosigner {
 			continue
 		}
 		cosigner, err := resolveCosigner(ctx, resolver, target)
@@ -221,11 +230,11 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 		AppCallInfo:    appCallInfo,
 		DummyPositions: contiguousIndices(len(prepared), len(planResp.Transactions)),
 	}
-	// A listed rekey takes no cosigner component, so the cosigner sees only
-	// the targets that need it, and none at all when no target does.
+	// Only paths listed in host.cosigner.required_on take a cosigner component,
+	// so the cosigner sees only the targets that need it, and none when none do.
 	cosigned := make([]cosignedSignTarget, 0, len(targets))
 	for _, target := range targets {
-		if components[target.TargetIndex].NeedsCosigner() {
+		if components[target.TargetIndex].NeedsCosignerFor(target.CosignerRequiredOn) {
 			cosigned = append(cosigned, target)
 		}
 	}
@@ -257,7 +266,7 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 			AssemblyReceipt:     component.AssemblyReceipt,
 			BaseSourceRequestID: componentResp.RequestID,
 		}
-		if component.NeedsCosigner() {
+		if component.NeedsCosignerFor(target.CosignerRequiredOn) {
 			cosigner, ok := cosignerSignatures[target.TargetIndex]
 			if !ok {
 				return nil, fmt.Errorf("missing cosigner component signature for target %d", target.TargetIndex)
