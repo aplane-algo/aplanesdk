@@ -426,6 +426,81 @@ test(
   },
 );
 
+// A group-signing account on a real node signs once per group: sendPayment
+// sends a lone spend, and three of the account's transactions signed in one
+// request pass the SDK's checks with only the first carrying the signature,
+// the rest the bare program, and confirm.
+for (const keyType of ["aplane.leansphincs-beta.v2", "aplane.slhdsa128s.v2"]) {
+  test(
+    `integration: group-signing account ${keyType} on LocalNet`,
+    {
+      skip: !integrationEnabled()
+        ? "set APLANE_SDK_INTEGRATION=1"
+        : localnetAvailable()
+          ? false
+          : "needs a LocalNet algod and KMD (ALGOD_URL, APLANE_LOCALNET_KMD_URL)",
+    },
+    async (t) => {
+      const algodClient = clientFromUrl(
+        algosdk.Algodv2,
+        process.env.ALGOD_TOKEN || "",
+        process.env.ALGOD_URL || ""
+      );
+      const client = await liveSignerClient();
+      let address = "";
+      try {
+        const keyTypes = await client.listKeyTypes();
+        if (!keyTypes.some((item) => item.keyType === keyType)) {
+          t.skip(`key type ${keyType} is not enabled at the signer (apadmin keytype enable ${keyType})`);
+          return;
+        }
+        const before = await client.getStatus();
+        address = (await client.generateKey(keyType, {})).address;
+        assert.ok(address);
+        await waitForKeysetRevision(client, before.keysetRevision, `${keyType} generate`);
+        await fundFromLocalnetKmd(algodClient, address, 1_000_000);
+
+        const result = await client.sendPayment(algodClient, { sender: address, receiver: address, amount: 0 });
+        assert.equal(result.outcome, "confirmed", "lone spend outcome");
+        assert.equal(result.originalCount, 1);
+        assert.equal(result.signedGroup.length, 8);
+
+        const params = await algodClient.getTransactionParams().do();
+        const txns = [0, 1, 2].map((i) =>
+          algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+            sender: address,
+            receiver: address,
+            amount: 0,
+            note: new Uint8Array([0x67, i]),
+            suggestedParams: params,
+          })
+        );
+        const signed = await client.signTransactions(txns, [address, address, address]);
+        assert.equal(signed.length, 8, "three of the account's transactions and five dummies");
+        const decoded = signed.slice(0, 3).map(
+          (blob) => algosdk.decodeObj(blob) as { lsig?: { l?: Uint8Array; arg?: Uint8Array[] } }
+        );
+        assert.ok(decoded[0].lsig?.arg?.length, "the first transaction carries the signature");
+        for (const follower of decoded.slice(1)) {
+          assert.ok(!follower.lsig?.arg?.length, "a later transaction carries no signature");
+          assert.deepEqual(follower.lsig?.l, decoded[0].lsig?.l);
+        }
+        const { txid } = await algodClient.sendRawTransaction(signed).do();
+        await algosdk.waitForConfirmation(algodClient, txid, 10);
+      } finally {
+        if (address) {
+          try {
+            await client.deleteKey(address);
+          } catch {
+            // Best-effort cleanup; the primary failure above should remain visible.
+          }
+        }
+        await client.close();
+      }
+    }
+  );
+}
+
 function selfPaymentTxn(address: string, note = ""): algosdk.Transaction {
   const genesisHash =
     (process.env.APLANE_INTEGRATION_GENESIS_HASH || "").trim() ||

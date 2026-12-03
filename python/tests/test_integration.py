@@ -398,6 +398,58 @@ def test_endpoint_registry_connection():
         assert client.health() is True
 
 
+
+@pytest.mark.skipif(not _integration_enabled(), reason="set APLANE_SDK_INTEGRATION=1")
+@pytest.mark.parametrize("key_type", ["aplane.leansphincs-beta.v2", "aplane.slhdsa128s.v2"])
+def test_live_group_signing_account_on_localnet(key_type):
+    """A group-signing account signs once per group, and the node accepts it.
+
+    send_payment sends a lone spend. Three of the account's transactions signed
+    in one request pass the SDK's checks with only the first carrying the
+    signature, the rest the bare program, and confirm.
+    """
+    if not _localnet_available():
+        pytest.skip("needs a LocalNet algod and KMD (ALGOD_URL, APLANE_LOCALNET_KMD_URL)")
+    algod_client = algod.AlgodClient(
+        os.environ.get("ALGOD_TOKEN", ""), os.environ["ALGOD_URL"].strip()
+    )
+    client = _live_signer_client()
+    address = ""
+    try:
+        if not any(item.key_type == key_type for item in client.list_key_types()):
+            pytest.skip(f"the signer does not offer {key_type}")
+        before = client.get_status()
+        address = client.generate_key(key_type, {}).address
+        assert address
+        _wait_for_keyset_revision(client, before.keyset_revision, "group-signing generate")
+        _fund_from_localnet_kmd(algod_client, address, 1_000_000)
+
+        result = client.send_payment(algod_client, sender=address, receiver=address, amount=0)
+        assert result.outcome == "confirmed" and result.original_count == 1, result
+        assert len(result.signed_group) == 8
+
+        params = algod_client.suggested_params()
+        txns = [
+            transaction.PaymentTxn(sender=address, sp=params, receiver=address, amt=0, note=bytes([0x67, i]))
+            for i in range(3)
+        ]
+        signed = client.sign_transactions(txns, [address] * 3)
+        assert len(signed) == 8, "three of the account's transactions and five dummies"
+        decoded = [_decode_signed_blob(blob) for blob in signed[:3]]
+        assert decoded[0]["lsig"].get("arg"), "the first transaction carries the signature"
+        for follower in decoded[1:]:
+            assert not follower["lsig"].get("arg"), "a later transaction carries no signature"
+            assert follower["lsig"]["l"] == decoded[0]["lsig"]["l"]
+        tx_id = algod_client.send_raw_transaction(base64.b64encode(b"".join(signed)).decode())
+        transaction.wait_for_confirmation(algod_client, tx_id, 10)
+    finally:
+        if address:
+            try:
+                client.delete_key(address)
+            except Exception:
+                pass
+        client.close()
+
 def _self_payment_txn(address: str, note: bytes = b"") -> transaction.PaymentTxn:
     genesis_hash = os.environ.get(
         "APLANE_INTEGRATION_GENESIS_HASH",
