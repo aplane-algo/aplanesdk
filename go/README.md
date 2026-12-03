@@ -750,6 +750,8 @@ if err != nil {
 | `falcon1024` | Native post-quantum keys | Protocol-native Falcon-1024 signature (`PQsig`) |
 | `aplane.falcon1024.v1` | Post-quantum plain host | Enabled by default. With bounds (transfer kinds, a recipient list, or limits only) a `bounded2` account; without, `plain1`, with no host rules or fee ceiling. `cosigned2` signing flow with a cosigner, none without one |
 | `aplane.ed25519.v1` | Ed25519 plain host | Library-visible; the same bounds and overlays as `aplane.falcon1024.v1`, and the spending key is classical |
+| `aplane.slhdsa128s.v1` | SLH-DSA-SHA2-128s plain host | Hash-based post-quantum signature (FIPS 205, 7,856 bytes); the same bounds and overlays as `aplane.falcon1024.v1`. A plain spend is an 8-transaction group, so two fit in one group of 16 |
+| `aplane.leansphincs-beta.v1` | leanSPHINCS plain host, beta | Ethereum's Keccak-256 hash-based signature (7,740 bytes) on a pinned, not yet final parameter set; the same bounds, overlays and 8-transaction plain spend as `aplane.slhdsa128s.v1` |
 | `aplane.witness-falcon1024.v1` | Witness key | Cosigner-custodied Falcon-1024 policy signature key; not a spending account |
 | `aplane.witness-ed25519.v1` | Witness key | Cosigner-custodied Ed25519 policy signature key; not a spending account |
 | `aplane.htlc.v1` | Hash-locked funds | Requires `preimage` arg |
@@ -911,12 +913,17 @@ result, err := client.SubmitSignedGroup(ctx, algodClient, signed, nil)
 | `ed25519` | 0 | 0 |
 | `falcon1024` (native) | 0 | 2,000 µAlgo native-PQ contribution |
 | `aplane.falcon1024.v1` (LogicSig) | 1 | 1,000 µAlgo (the dummy's base fee) |
+| `aplane.slhdsa128s.v1` (LogicSig) | 7 | 7,000 µAlgo (the dummies' base fees) |
+| `aplane.leansphincs-beta.v1` (LogicSig) | 7 | 7,000 µAlgo (the dummies' base fees) |
 
-Figures assume a 1,000 µAlgo minimum fee. The LogicSig row is a program of
-about 1,800 bytes with a signature argument of at most 1,423 bytes: the
-argument exceeds the 1,000-byte per-transaction allowance, so the signer adds
-one dummy, and the two-transaction group's 2,000 free program bytes cover the
-program.
+Figures assume a 1,000 µAlgo minimum fee. The `aplane.falcon1024.v1` row is a
+program of about 1,800 bytes with a signature argument of at most 1,423 bytes:
+the argument exceeds the 1,000-byte per-transaction allowance, so the signer
+adds one dummy, and the two-transaction group's 2,000 free program bytes cover
+the program. The hash-based rows' signatures, 7,856 and 7,740 bytes, need eight
+transactions' allowance, so a plain spend is an 8-transaction group whose free
+program bytes cover the program. Other transactions of the group count toward
+that budget in place of dummies; a pre-grouped group must already carry it.
 
 Build transactions with ordinary suggested fees, plus whatever your own
 execution needs (for example, fee credit for an app's inner transactions). The
