@@ -2632,6 +2632,82 @@ class TestSignPreparedCosignedGroup:
         }
         user.sign_requests.assert_not_called()
 
+    def test_cosigned_targets_that_take_no_cosigner_need_none_configured(self):
+        """A rekeys-only cosigned account with a rekey-to list sends a spend and
+        a listed rekey: both are targets, neither takes a cosigner, and the
+        group signs with no cosigner configured at all."""
+        account = sdk_test_address(41)
+        receiver = sdk_test_address(42)
+        user = make_client()
+        params = transaction.SuggestedParams(
+            1000, 1, 100, base64.b64encode(bytes(32)).decode(), "testnet-v1.0", flat_fee=True
+        )
+        spend = transaction.PaymentTxn(account, params, receiver, 1000)
+        rekey = transaction.PaymentTxn(account, params, account, 0, rekey_to=sdk_test_address(43))
+        planned_txns = transaction.assign_group_id([spend, rekey])
+        planned_hex = [
+            (b"TX" + base64.b64decode(algo_encoding.msgpack_encode(t))).hex()
+            for t in planned_txns
+        ]
+
+        def signed_hex(t):
+            lsig = transaction.LogicSigAccount(bytes.fromhex("033120320312"))
+            return base64.b64decode(
+                algo_encoding.msgpack_encode(transaction.LogicSigTransaction(t, lsig))
+            ).hex()
+
+        user.plan_requests = MagicMock(return_value={"transactions": planned_hex})
+        user.request_components = MagicMock(side_effect=lambda req: ComponentResponse(
+            request_id="base-id",
+            components=[{
+                "target_index": t["target_index"], "kind": COMPONENT_TARGET_KIND_BASE,
+                "auth_address": account, "base_signatures": ["base-sig"],
+                "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000},
+                "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
+                "path": "spend" if t["target_index"] == 0 else COMPONENT_PATH_LISTED_REKEY,
+            } for t in req.targets],
+        ))
+
+        def assemble(req):
+            assert [t.target_index for t in req.targets] == [0, 1]
+            assert all(t.cosigner_signature == "" for t in req.targets)
+            return AssemblyResponse(
+                request_id="assembly-id",
+                signed_group=[signed_hex(planned_txns[0]), signed_hex(planned_txns[1])],
+            )
+
+        user.request_assemble = MagicMock(side_effect=assemble)
+        key = KeyInfo(
+            address=account, key_type="aplane.falcon1024.v1",
+            signing_flow=SIGNING_FLOW_COSIGNED2,
+            cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+            logic_sig_resources=LogicSigResourceProfile(
+                spend=LogicSigResourceUsage(5308, 1423, 20000),
+                spending_rekey=LogicSigResourceUsage(5308, 2846, 20000),
+                listed_rekey=LogicSigResourceUsage(5308, 1583, 20000),
+            ),
+            host=HostInfo(
+                contract="bounded2",
+                base_signature_arg_layout=HostSignatureArgLayout(count=1, max_sizes=[1280]),
+                rekey="spending_key", runtime_args=[], derived_args=[], argument_layout=[],
+                bounds=HostBoundsInfo(spend_effects=["pay"], max_fee=1000, layer3_policy="merkle_allowlist"),
+                cosigner=HostCosignerInfo(
+                    contract="cosigner2", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                    public_key_hex="aabb", required_on=["spending_rekey"],
+                ),
+                rekey_list=HostRekeyListInfo(contract="rekey_list1", depth=4),
+            ),
+        )
+        result = sign_prepared_cosigned_group(
+            user_client=user,
+            prepared_group=PreparedGroup([
+                held(PreparedTransaction(transaction=spend, auth_address=account), key),
+                PreparedTransaction(transaction=rekey, auth_address=account),
+            ]),
+        )
+        assert len(result.signed_group) == 2
+        assert result.cosigner_component_responses == []
+
     def test_refuses_group_with_no_cosigned_path(self):
         corridor = sdk_test_address(34)
         rekey_only = sdk_test_address(35)

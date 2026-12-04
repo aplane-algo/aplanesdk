@@ -151,7 +151,6 @@ function target(publicKeyHex: string, keyType = KEY_TYPE_WITNESS_FALCON1024, ind
     cosignerPublicKeyHex: publicKeyHex,
     cosignerComponentKeyType: keyType,
     cosignerRequiredOn: ["spend"],
-    logicSigResources: { programBytes: 1, argumentBytes: 1, maxOpcodeCost: 1 },
   };
 }
 

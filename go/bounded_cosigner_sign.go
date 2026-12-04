@@ -123,7 +123,8 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 			if hasCeiling {
 				targetMaxFees[i] = maxFee
 			}
-			maySkipCosigner := !item.Transaction.RekeyTo.IsZero() && key.Host.RekeyList != nil
+			maySkipCosigner := !cosignedPositionNeedsCosignedFlow(key, item.Transaction) ||
+				(!item.Transaction.RekeyTo.IsZero() && key.Host.RekeyList != nil)
 			targets = append(targets, cosignedSignTarget{
 				TargetIndex:              i,
 				CosignedAccount:          item.AuthAddress,
@@ -161,9 +162,10 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 	}
 	// Every cosigner a target is sure to need is found before anything is
 	// asked to sign, so a cosigner that cannot be found fails the call with
-	// nothing signed. A rekey on an account with a rekey-to list may take the
-	// listed path without a cosigner, so its cosigner is found only once its
-	// base component says it needs one.
+	// nothing signed. A target whose path is outside required_on, or a rekey
+	// on an account with a rekey-to list, which may take the listed path, may
+	// need no cosigner, so its cosigner is found only once its base component
+	// says it needs one.
 	resolved := make(map[int]resolvedCosigner, len(targets))
 	for _, target := range inResolveOrder(targets) {
 		if target.MaySkipCosigner {

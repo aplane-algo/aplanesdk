@@ -60,9 +60,11 @@ type cosignedSignTarget struct {
 	CosignerComponentKeyType string
 	CosignerRequiredOn       []string
 	AppCallInfo              *AppCallInfo
-	// MaySkipCosigner says the position may take the listed rekey path without
-	// a cosigner (a rekey of an account with a rekey-to list); only its base
-	// component says whether the cosigner is needed.
+	// MaySkipCosigner says the position may take a path without a cosigner:
+	// one outside required_on (a target only because another transaction
+	// from its sender needs the cosigner), or the listed rekey path (a rekey
+	// of an account with a rekey-to list). Only its base component says
+	// whether the cosigner is needed.
 	MaySkipCosigner bool
 }
 

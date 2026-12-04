@@ -3557,6 +3557,83 @@ describe("SignerClient", () => {
       assert.deepEqual(cosignedAssembly, [0]);
     });
 
+    it("needs no cosigner configured when no cosigned target takes one", async () => {
+      // A rekeys-only cosigned account with a rekey-to list sends a spend and a
+      // listed rekey: both are targets, and neither takes a cosigner.
+      const account = testAddress(41);
+      const receiver = testAddress(42);
+      const user = new SignerClient("http://localhost:11270");
+      const sp = {
+        fee: 1000n, minFee: 1000n, firstValid: 1n, lastValid: 100n,
+        genesisHash: new Uint8Array(32), genesisID: "testnet-v1", flatFee: true,
+      };
+      const spend = algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+        sender: account, receiver, amount: 1000n, suggestedParams: sp,
+      });
+      const rekey = algosdk.makePaymentTxnWithSuggestedParamsFromObject({
+        sender: account, receiver: account, amount: 0n, rekeyTo: testAddress(43), suggestedParams: sp,
+      });
+      const plannedGroup = algosdk.assignGroupID([spend, rekey]);
+      const signedHex = (t: algosdk.Transaction) =>
+        bytesToHex(algosdk.encodeMsgpack(new algosdk.SignedTransaction({
+          txn: t,
+          lsig: new algosdk.LogicSigAccount(new Uint8Array([0x06, 0x81, 0x01])).lsig,
+        })));
+      let componentTargets: number[] = [];
+      let cosignedAssembly: number[] = [];
+      (user as any).planRequests = async () => ({
+        transactions: plannedGroup.map((item) => encodeTransaction(item)),
+      });
+      (user as any).requestComponents = async (request: any) => {
+        componentTargets = request.targets.map((t: any) => t.target_index);
+        return {
+          request_id: "base-id",
+          components: request.targets.map((t: any) => ({
+            target_index: t.target_index, kind: "base", auth_address: account,
+            base_signatures: ["base-sig"], lsig_resources: { program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000 },
+            assembly_receipt: "receipt", signature_scheme: "aplane.falcon1024.v1",
+            path: t.target_index === 0 ? "spend" : "listed_rekey",
+          })),
+        };
+      };
+      (user as any).requestAssemble = async (request: any) => {
+        cosignedAssembly = request.targets.filter((t: any) => t.cosigner_signature).map((t: any) => t.target_index);
+        return { request_id: "assembly-id", signed_group: plannedGroup.map(signedHex) };
+      };
+
+      const result = await signCosignedWithHeldKeys({
+        userClient: user,
+        preparedGroup: {
+          transactions: [
+            held({ transaction: spend, authAddress: account }, {
+              address: account, publicKeyHex: "", keyType: "aplane.falcon1024.v1",
+              signingFlow: SIGNING_FLOW_COSIGNED2, cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+              isGenericLsig: false,
+              logicSigResources: {
+                spend: { programBytes: 5308, argumentBytes: 1423, maxOpcodeCost: 20000 },
+                spendingRekey: { programBytes: 5308, argumentBytes: 2846, maxOpcodeCost: 20000 },
+                listedRekey: { programBytes: 5308, argumentBytes: 1583, maxOpcodeCost: 20000 },
+              },
+              host: {
+                contract: "bounded2", baseSignatureArgLayout: { count: 1, maxSizes: [1280] },
+                rekey: "spending_key", rekeyList: { contract: "rekey_list1", depth: 4 },
+                runtimeArgs: [], derivedArgs: [], argumentLayout: [],
+                bounds: { spendEffects: ["pay"], maxFee: 1000, layer3Policy: "merkle_allowlist" },
+                cosigner: {
+                  contract: "cosigner2", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+                  publicKeyHex: "aabb", requiredOn: ["spending_rekey"],
+                },
+              },
+            }),
+            { transaction: rekey, authAddress: account },
+          ],
+        },
+      } as any);
+      assert.equal(result.signedGroup.length, 2);
+      assert.deepEqual(componentTargets, [0, 1]);
+      assert.deepEqual(cosignedAssembly, []);
+    });
+
     it("refuses a group with no position that needs the cosigned flow", async () => {
       const corridor = testAddress(34);
       const rekeyOnly = testAddress(35);
