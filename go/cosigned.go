@@ -271,7 +271,8 @@ func requestCosignerComponentSignatures(ctx context.Context, opts cosignerReques
 		schemes[target.TargetIndex] = target.CosignerComponentKeyType
 		cosigner, ok := opts.Resolved[target.TargetIndex]
 		if !ok {
-			// A target that could have taken the listed path, and did not.
+			// A target that might have needed no cosigner (MaySkipCosigner),
+			// and does.
 			var err error
 			if cosigner, err = resolveCosigner(ctx, opts.Resolver, target); err != nil {
 				return nil, err

@@ -42,6 +42,7 @@ func TestRequestComponentsBaseDiscoversApprovalWait(t *testing.T) {
 			if component.Kind == ComponentTargetKindBase {
 				component.AuthAddress, component.BaseSignatures = req.Targets[0].AuthAddress, []string{"base"}
 				component.AssemblyReceipt, component.Path = "receipt", ComponentPathSpend
+				component.LsigResources = testComponentResources()
 			} else {
 				component.Signature = "sig"
 			}

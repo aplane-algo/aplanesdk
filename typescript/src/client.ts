@@ -712,10 +712,11 @@ export async function signPreparedCosignedGroup(
   // A target that is sure to need the cosigner whatever the signer answers has
   // its cosigner found now, before the group is planned and before any
   // approval-bearing request: a resolver that fails leaves nothing signed.
-  // They are resolved in the order of the witness key each needs. A rekey on
-  // an account with a rekey list is resolved only once its base component says
-  // it needs the cosigner: a listed rekey needs none, and must work with no
-  // cosigner configured or reachable.
+  // They are resolved in the order of the witness key each needs. A target
+  // whose path is outside required_on, or a rekey on an account with a rekey
+  // list, is resolved only once its base component says it needs the
+  // cosigner: one that needs none must work with no cosigner configured or
+  // reachable.
   const cosigners = new Map<number, CosignedCosignerResolution>();
   for (const target of [...targets].sort(byRequiredWitnessKey)) {
     if (maySkipCosigner(targetKeys.get(target.targetIndex), prepared[target.targetIndex].transaction)) continue;
@@ -1086,7 +1087,8 @@ function validateComponentResponse(response: ComponentResponse, request?: Compon
     }
     seen.add(component.target_index);
     if (component.kind === "cosigner") {
-      if (!component.signature || !component.signature_scheme || component.base_signatures?.length || component.assembly_receipt || component.path) {
+      if (!component.signature || !component.signature_scheme || component.base_signatures?.length || component.assembly_receipt || component.path ||
+          component.lsig_resources !== undefined) {
         throw new SignerError(`component ${index + 1} has invalid signature material`);
       }
     } else if (component.kind === "base") {
@@ -1097,6 +1099,12 @@ function validateComponentResponse(response: ComponentResponse, request?: Compon
           component.path !== COMPONENT_PATH_LISTED_REKEY) {
         throw new SignerError(`component ${index + 1} has unknown path ${JSON.stringify(component.path)}`);
       }
+      // What the signer planned for the target, which the SDK gives it when it
+      // signs the group's other positions.
+      if (!component.lsig_resources) {
+        throw new SignerError(`component ${index + 1} has no lsig_resources`);
+      }
+      validateLogicSigResources(mapLogicSigResourceUsage(component.lsig_resources), `component ${index + 1}`);
     } else {
       throw new SignerError(`component ${index + 1} has unsupported kind`);
     }

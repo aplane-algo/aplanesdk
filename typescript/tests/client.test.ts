@@ -1907,6 +1907,61 @@ describe("SignerClient", () => {
       assert.equal(mockFetch.mock.calls[2][0], "http://localhost:11270/sign/assemble");
     });
 
+    it("refuses a base component without valid planned resources, and a cosigner component with any", async () => {
+      // A base component reports what the signer planned for its target, which
+      // the SDK gives it when it signs the group's other positions.
+      const base = (resources: unknown) => ({
+        target_index: 0, kind: "base", auth_address: "BOUNDED", base_signatures: ["base-sig"],
+        assembly_receipt: "receipt", signature_scheme: "aplane.falcon1024.v1", path: "spend",
+        ...(resources === undefined ? {} : { lsig_resources: resources }),
+      });
+      const answer = (component: unknown) => {
+        mockFetch.mockResolvedValueOnce({
+          status: 200, ok: true,
+          json: async () => ({ request_id: "base-id", components: [component] }),
+        });
+      };
+      const cases: Array<[string, unknown, RegExp]> = [
+        ["none", undefined, /no lsig_resources/],
+        ["no program", { argument_bytes: 1232, max_opcode_cost: 20000 }, /LogicSig resources are invalid/],
+        ["oversize program", { program_bytes: 16001, argument_bytes: 0, max_opcode_cost: 20000 }, /LogicSig resources are invalid/],
+        // The wire-shape check refuses this one first.
+        ["a string", { program_bytes: "1500", argument_bytes: 0, max_opcode_cost: 20000 }, /lsig_resources\.program_bytes is not an unsigned integer/],
+      ];
+      for (const [name, resources, want] of cases) {
+        queueStatusResponse();
+        answer(base(resources));
+        await assert.rejects(
+          new SignerClient("http://localhost:11270").requestComponents({
+            request_id: "base-id", group_bytes_hex: ["5458aa"],
+            targets: [{ target_index: 0, kind: "base", auth_address: "BOUNDED" }],
+          }),
+          want,
+          name,
+        );
+      }
+
+      // A newer signer's extra field is ignored.
+      queueStatusResponse();
+      answer(base({ program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000, future_field: 7 }));
+      await new SignerClient("http://localhost:11270").requestComponents({
+        request_id: "base-id", group_bytes_hex: ["5458aa"],
+        targets: [{ target_index: 0, kind: "base", auth_address: "BOUNDED" }],
+      });
+
+      answer({
+        target_index: 0, kind: "cosigner", signature: "aabb", signature_scheme: KEY_TYPE_WITNESS_FALCON1024,
+        lsig_resources: { program_bytes: 1500, argument_bytes: 0, max_opcode_cost: 20000 },
+      });
+      await assert.rejects(
+        new SignerClient("http://localhost:11270").requestComponents({
+          request_id: "base-id", group_bytes_hex: ["5458aa"],
+          targets: [{ target_index: 0, kind: "cosigner", component_key: "COMPONENT" }],
+        }),
+        /invalid signature material/,
+      );
+    });
+
     it("cancels bounded component approval after timeout", async () => {
       const abortError = new Error("Abort");
       abortError.name = "AbortError";
@@ -3630,6 +3685,7 @@ describe("SignerClient", () => {
         },
       } as any);
       assert.equal(result.signedGroup.length, 2);
+      assert.equal(result.cosignerComponentResponses.length, 0);
       assert.deepEqual(componentTargets, [0, 1]);
       assert.deepEqual(cosignedAssembly, []);
     });

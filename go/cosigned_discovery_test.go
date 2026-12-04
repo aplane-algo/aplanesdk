@@ -153,7 +153,7 @@ func TestCosignedListedRekeyNeedsNoCosignerUpFront(t *testing.T) {
 						json.NewEncoder(w).Encode(ComponentResponse{RequestID: req.RequestID, Components: []Component{{
 							TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: bounded,
 							BaseSignatures: []string{"base-sig"}, AssemblyReceipt: "receipt",
-							SignatureScheme: "aplane.falcon1024.v1", Path: path,
+							SignatureScheme: "aplane.falcon1024.v1", Path: path, LsigResources: testComponentResources(),
 						}}})
 					case "/sign/assemble":
 						var req AssemblyRequest
@@ -290,6 +290,7 @@ func TestCosignedResolvesInKeyOrderAndRequestsInPositionOrder(t *testing.T) {
 						components = append(components, Component{
 							TargetIndex: target.TargetIndex, Kind: ComponentTargetKindBase, AuthAddress: accounts[target.TargetIndex],
 							BaseSignatures: []string{"base-sig"}, AssemblyReceipt: "receipt", SignatureScheme: "aplane.falcon1024.v1", Path: path,
+							LsigResources: testComponentResources(),
 						})
 					}
 					json.NewEncoder(w).Encode(ComponentResponse{RequestID: req.RequestID, Components: components})
