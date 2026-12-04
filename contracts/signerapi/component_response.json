@@ -9,7 +9,8 @@
       "base_signatures": ["aabbcc"],
       "runtime_args": {"preimage": "aabb"},
       "assembly_receipt": "ddeeff",
-      "path": "spend"
+      "path": "spend",
+      "lsig_resources": {"program_bytes": 2500, "argument_bytes": 2655, "max_opcode_cost": 20000}
     }
   ]
 }

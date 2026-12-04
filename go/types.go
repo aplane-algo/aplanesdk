@@ -155,6 +155,12 @@ type Component struct {
 	// comes from the account's host.cosigner.required_on. It routes the
 	// request only: assembly classifies again.
 	Path string `json:"path,omitempty"`
+	// LsigResources, on a base component, is what the signer planned for the
+	// target in the frozen group: the resources a client gives the target when
+	// it signs the group's other positions through /sign. A transaction after
+	// its account's first in the group plans less than its path, since the
+	// first carries the cosigner's signature.
+	LsigResources *LogicSigResourceUsage `json:"lsig_resources,omitempty"`
 }
 
 // Base component paths, the names argument path masks and resource

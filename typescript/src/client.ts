@@ -631,7 +631,6 @@ export async function signPreparedCosignedGroup(
         `prepared transaction ${index}: host`,
       );
       requests.push(preparedSignRequest(item, index));
-      targetResources.set(index, requiredResources);
       targetKeys.set(index, key);
       if (!key.host) {
         throw new SignerError(
@@ -756,12 +755,11 @@ export async function signPreparedCosignedGroup(
       if (!component) {
         throw new SignerError(`signer returned no base component for target index ${target.targetIndex}`);
       }
-      // Budget the position on the path the signer named, which only the signer
-      // can choose: whether a rekey target is listed is not public.
-      targetResources.set(
-        target.targetIndex,
-        componentPathResources(targetKeys.get(target.targetIndex), component.path, `prepared transaction ${target.targetIndex}`),
-      );
+      // Budget the position as the signer planned it, which only the signer
+      // can: whether a rekey target is listed is not public, and the account's
+      // later transactions in the group leave the cosigner's signature to its
+      // first.
+      targetResources.set(target.targetIndex, mapLogicSigResourceUsage(component.lsig_resources));
     }
 
     primary = await requestBoundedPrimaryPassthrough(
@@ -1224,23 +1222,6 @@ function selectedPreparedResources(
     }
   }
   return selected ? { ...selected } : undefined;
-}
-
-/** The key's LogicSig resources for the path a base component named. */
-function componentPathResources(
-  key: KeyInfo | undefined,
-  path: string | undefined,
-  label: string,
-): LogicSigResourceUsage {
-  const profile = key?.logicSigResources;
-  const selected = path === COMPONENT_PATH_SPEND ? profile?.spend
-    : path === COMPONENT_PATH_SPENDING_REKEY ? profile?.spendingRekey
-      : path === COMPONENT_PATH_LISTED_REKEY ? profile?.listedRekey
-        : undefined;
-  if (!selected) {
-    throw new SignerError(`${label}: signer key publishes no LogicSig resources for path ${JSON.stringify(path)}`);
-  }
-  return { ...selected };
 }
 
 /** A prepared slot's SignRequest entry, with its index on any error. */

@@ -83,7 +83,7 @@
           "depth": 4
         },
         "cosigner": {
-          "contract": "cosigner1",
+          "contract": "cosigner2",
           "component_key_type": "aplane.witness-falcon1024.v1",
           "signature_max_size": 1423,
           "required_on": [

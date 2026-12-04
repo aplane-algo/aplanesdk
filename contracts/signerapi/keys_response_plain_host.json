@@ -34,7 +34,7 @@
         },
         "rekey": "spending_key",
         "cosigner": {
-          "contract": "cosigner1",
+          "contract": "cosigner2",
           "component_key_type": "aplane.witness-falcon1024.v1",
           "public_key_hex": "11223344556677889900aabbccddeeff",
           "component_key_id": "cosigner:falcon1024:EXAMPLE",

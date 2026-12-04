@@ -185,6 +185,10 @@ export const ROTATING_SIGN_ANSWER: AnswerShape = {
   },
 };
 
+const LOGIC_SIG_RESOURCE_USAGE: AnswerShape = {
+  fields: { program_bytes: "uint", argument_bytes: "uint", max_opcode_cost: "uint" },
+};
+
 const COMPONENT: AnswerShape = {
   fields: {
     target_index: "int",
@@ -196,6 +200,7 @@ const COMPONENT: AnswerShape = {
     runtime_args: { map: "string" },
     assembly_receipt: "string",
     path: "string",
+    lsig_resources: LOGIC_SIG_RESOURCE_USAGE,
   },
 };
 
@@ -311,10 +316,6 @@ const RUNTIME_ARG: AnswerShape = {
     byte_length: "int",
     max_size: "int",
   },
-};
-
-const LOGIC_SIG_RESOURCE_USAGE: AnswerShape = {
-  fields: { program_bytes: "uint", argument_bytes: "uint", max_opcode_cost: "uint" },
 };
 
 const LOGIC_SIG_RESOURCE_PROFILE: AnswerShape = {

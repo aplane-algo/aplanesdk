@@ -1862,6 +1862,7 @@ describe("SignerClient", () => {
             kind: "base",
             auth_address: "BOUNDED",
             base_signatures: ["base-sig"],
+            lsig_resources: { program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000 },
             assembly_receipt: "receipt",
             signature_scheme: "aplane.falcon1024.v1",
             path: "spend",
@@ -1996,6 +1997,7 @@ describe("SignerClient", () => {
         kind: "base",
         auth_address: "BOUNDED",
         base_signatures: ["base"],
+        lsig_resources: { program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000 },
         assembly_receipt: "receipt",
         signature_scheme: "aplane.falcon1024.v1",
         path: "spend",
@@ -2054,7 +2056,7 @@ describe("SignerClient", () => {
           derivedArgs: [],
           argumentLayout: [],
           cosigner: {
-            contract: "cosigner1",
+            contract: "cosigner2",
             componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
             publicKeyHex: "aabbcc",
             signatureMaxSize: 1423,
@@ -2118,6 +2120,7 @@ describe("SignerClient", () => {
           kind: "base",
           auth_address: bounded,
           base_signatures: ["base-sig"],
+          lsig_resources: { program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000 },
           assembly_receipt: "receipt",
           signature_scheme: "aplane.falcon1024.v1",
           path: "listed_rekey",
@@ -2172,7 +2175,7 @@ describe("SignerClient", () => {
                 rekey: "spending_key",
                 rekeyList: { contract: "rekey_list1", depth: 4 },
                 cosigner: {
-                  contract: "cosigner1",
+                  contract: "cosigner2",
                   componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                   publicKeyHex: "aabb",
                   signatureMaxSize: 1280,
@@ -2202,6 +2205,7 @@ describe("SignerClient", () => {
           kind: "base",
           auth_address: bounded,
           base_signatures: ["base-sig"],
+          lsig_resources: { program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000 },
           assembly_receipt: "receipt",
           signature_scheme: "aplane.falcon1024.v1",
           path: "spend",
@@ -2254,7 +2258,7 @@ describe("SignerClient", () => {
                 rekey: "spending_key",
                 rekeyList: { contract: "rekey_list1", depth: 4 },
                 cosigner: {
-                  contract: "cosigner1",
+                  contract: "cosigner2",
                   componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                   publicKeyHex: "aabb",
                   signatureMaxSize: 1280,
@@ -2316,7 +2320,7 @@ describe("SignerClient", () => {
           rekey: "spending_key",
           rekeyList: { contract: "rekey_list1", depth: 4 },
           cosigner: {
-            contract: "cosigner1",
+            contract: "cosigner2",
             componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
             publicKeyHex: "aabb",
             signatureMaxSize: 1280,
@@ -2327,11 +2331,15 @@ describe("SignerClient", () => {
           argumentLayout: [],
         },
       });
+      // The signer reports what it planned for each target, which the SDK gives
+      // the target on the later /sign.
+      const planned: Record<string, number> = { listed_rekey: 1583, spend: 3358 };
       const base = (index: number, account: string, path: string) => ({
         target_index: index,
         kind: "base",
         auth_address: account,
         base_signatures: ["base-sig"],
+        lsig_resources: { program_bytes: 5308, argument_bytes: planned[path], max_opcode_cost: 20000 },
         assembly_receipt: "receipt",
         signature_scheme: "aplane.falcon1024.v1",
         path,
@@ -2469,6 +2477,7 @@ describe("SignerClient", () => {
             auth_address: bounded,
             base_signatures: ["base-sig"],
             runtime_args: { proof: "aabb" },
+            lsig_resources: { program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000 },
             assembly_receipt: "receipt",
             signature_scheme: "aplane.falcon1024.v1",
             path: "spend",
@@ -2547,7 +2556,7 @@ describe("SignerClient", () => {
                 baseSignatureArgLayout: { count: 1, maxSizes: [1280] },
                 rekey: "refused",
                 cosigner: {
-                  contract: "cosigner1",
+                  contract: "cosigner2",
                   componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                   publicKeyHex: "aabb",
                   signatureMaxSize: 1280,
@@ -2769,6 +2778,7 @@ describe("SignerClient", () => {
             kind: "base",
             auth_address: bounded,
             base_signatures: ["base-sig"],
+            lsig_resources: { program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000 },
             assembly_receipt: "receipt",
             signature_scheme: "aplane.falcon1024.v1",
             path: "spend",
@@ -2800,7 +2810,7 @@ describe("SignerClient", () => {
                     rekey: item.rekeySetting,
                     rekeyList: item.rekeyList ? { contract: "rekey_list1", depth: 4 } : undefined,
                     cosigner: {
-                      contract: "cosigner1",
+                      contract: "cosigner2",
                       componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                       publicKeyHex: "aabb",
                       signatureMaxSize: 1423,
@@ -2963,6 +2973,7 @@ describe("SignerClient", () => {
             kind: "base",
             auth_address: bounded,
             base_signatures: ["base-sig"],
+            lsig_resources: { program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000 },
             assembly_receipt: "receipt",
             signature_scheme: "aplane.falcon1024.v1",
             path: "spend",
@@ -3014,7 +3025,7 @@ describe("SignerClient", () => {
                   baseSignatureArgLayout: { count: 1, maxSizes: [1280] },
                   rekey: "refused",
                   cosigner: {
-                    contract: "cosigner1",
+                    contract: "cosigner2",
                     componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                     publicKeyHex: "aabb",
                     signatureMaxSize: 1280,
@@ -3126,6 +3137,7 @@ describe("SignerClient", () => {
             kind: "base",
             auth_address: bounded,
             base_signatures: ["base-sig"],
+            lsig_resources: { program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000 },
             assembly_receipt: "receipt",
             signature_scheme: "aplane.falcon1024.v1",
             path: "spend",
@@ -3184,7 +3196,7 @@ describe("SignerClient", () => {
                   baseSignatureArgLayout: { count: 1, maxSizes: [1280] },
                   rekey: "refused",
                   cosigner: {
-                    contract: "cosigner1",
+                    contract: "cosigner2",
                     componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                     publicKeyHex: "aabb",
                     signatureMaxSize: 1280,
@@ -3316,7 +3328,7 @@ describe("SignerClient", () => {
                   derivedArgs: [],
                   argumentLayout: [],
                   cosigner: {
-                    contract: "cosigner1",
+                    contract: "cosigner2",
                     componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                     publicKeyHex: "aabb",
                   },
@@ -3367,7 +3379,7 @@ describe("SignerClient", () => {
           request_id: "base-id",
           components: [{
             target_index: 0, kind: "base", auth_address: corridor,
-            base_signatures: ["base-sig"], assembly_receipt: "receipt",
+            base_signatures: ["base-sig"], lsig_resources: { program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000 }, assembly_receipt: "receipt",
             signature_scheme: "aplane.falcon1024.v1", path: "spend",
           }],
         };
@@ -3405,7 +3417,7 @@ describe("SignerClient", () => {
                 rekey: "refused", runtimeArgs: [], derivedArgs: [], argumentLayout: [],
                 bounds: { spendEffects: ["pay"], maxFee: 1000, layer3Policy: "merkle_allowlist" },
                 cosigner: {
-                  contract: "cosigner1", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+                  contract: "cosigner2", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                   publicKeyHex: "aabb", requiredOn: ["spend"],
                 },
               },
@@ -3420,7 +3432,7 @@ describe("SignerClient", () => {
                 rekey: "spending_key", runtimeArgs: [], derivedArgs: [], argumentLayout: [],
                 bounds: { spendEffects: ["pay"], maxFee: 1000, layer3Policy: "fixed_allowlist" },
                 cosigner: {
-                  contract: "cosigner1", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+                  contract: "cosigner2", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
                   publicKeyHex: "aabb", requiredOn: ["spending_rekey"],
                 },
               },
@@ -3459,7 +3471,7 @@ describe("SignerClient", () => {
             runtimeArgs: [], derivedArgs: [], argumentLayout: [],
             bounds: { spendEffects: ["pay"], maxFee: 1000, layer3Policy: "merkle_allowlist" },
             cosigner: {
-              contract: "cosigner1", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+              contract: "cosigner2", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
               publicKeyHex: "aabb", requiredOn: ["spend"],
             },
           },
@@ -3472,7 +3484,7 @@ describe("SignerClient", () => {
             rekey: "spending_key", runtimeArgs: [], derivedArgs: [], argumentLayout: [],
             bounds: { spendEffects: ["pay"], maxFee: 1000, layer3Policy: "fixed_allowlist" },
             cosigner: {
-              contract: "cosigner1", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
+              contract: "cosigner2", componentKeyType: KEY_TYPE_WITNESS_FALCON1024,
               publicKeyHex: "aabb", requiredOn: ["spending_rekey"],
             },
           },

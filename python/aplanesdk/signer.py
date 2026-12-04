@@ -1022,6 +1022,11 @@ _ROTATING_SIGN_RESPONSE_SHAPE: Dict[str, Any] = {
     "txid": "str",
     "group_id": "str",
 }
+_LSIG_RESOURCE_USAGE_SHAPE: Dict[str, Any] = {
+    "program_bytes": "uint64",
+    "argument_bytes": "uint64",
+    "max_opcode_cost": "uint64",
+}
 _COMPONENT_RESPONSE_SHAPE: Dict[str, Any] = {
     "request_id": "str",
     "components": (
@@ -1036,6 +1041,7 @@ _COMPONENT_RESPONSE_SHAPE: Dict[str, Any] = {
             "runtime_args": "str_map",
             "assembly_receipt": "str",
             "path": "str",
+            "lsig_resources": _LSIG_RESOURCE_USAGE_SHAPE,
         },
     ),
 }
@@ -1102,11 +1108,6 @@ _RUNTIME_ARG_SHAPE: Dict[str, Any] = {
     "required": "bool",
     "byte_length": "int",
     "max_size": "int",
-}
-_LSIG_RESOURCE_USAGE_SHAPE: Dict[str, Any] = {
-    "program_bytes": "uint64",
-    "argument_bytes": "uint64",
-    "max_opcode_cost": "uint64",
 }
 _LSIG_RESOURCE_PROFILE_SHAPE: Dict[str, Any] = {
     "default": _LSIG_RESOURCE_USAGE_SHAPE,
@@ -3502,23 +3503,6 @@ def _selected_prepared_resources(
         else:
             raise ValueError("rekey authorization metadata is unavailable")
     return LogicSigResourceUsage(**vars(selected)) if selected else None
-
-
-def _component_path_resources(
-    key: Optional[KeyInfo], path: str, label: str
-) -> LogicSigResourceUsage:
-    """The key's LogicSig resources for the path a base component named."""
-    profile = key.logic_sig_resources if key else None
-    selected = None
-    if profile is not None:
-        selected = {
-            COMPONENT_PATH_SPEND: profile.spend,
-            COMPONENT_PATH_SPENDING_REKEY: profile.spending_rekey,
-            COMPONENT_PATH_LISTED_REKEY: profile.listed_rekey,
-        }.get(path)
-    if selected is None:
-        raise SignerError(f"{label}: signer key publishes no LogicSig resources for path {path!r}")
-    return LogicSigResourceUsage(**vars(selected))
 
 
 def _prepared_sign_request(item: "PreparedTransaction", index: int) -> Dict[str, Any]:
@@ -9453,7 +9437,6 @@ def sign_prepared_cosigned_group(
     targets: List[Dict[str, Any]] = []
     primary_targets: List[Dict[str, Any]] = []
     target_resources: Dict[int, Optional[LogicSigResourceUsage]] = {}
-    target_keys: Dict[int, KeyInfo] = {}
     target_max_fees: Dict[int, int] = {}
     may_skip_cosigner: set = set()
     # One read of the signer's keys for the whole call, refreshed when the
@@ -9485,8 +9468,6 @@ def sign_prepared_cosigned_group(
                 f"prepared transaction {index}: host",
             )
             requests_data.append(_prepared_sign_request(item, index))
-            target_resources[index] = resources
-            target_keys[index] = key
             if key.host is None:
                 raise ValueError(
                     f"prepared transaction {index}: host metadata is required"
@@ -9628,13 +9609,11 @@ def sign_prepared_cosigned_group(
                     f"signer returned no base component for target index "
                     f"{target['target_index']}"
                 )
-            # Budget the position on the path the signer named, which only the
-            # signer can choose: whether a rekey target is listed is not public.
-            target_resources[target["target_index"]] = _component_path_resources(
-                target_keys[target["target_index"]],
-                components[target["target_index"]].get("path", ""),
-                f"prepared transaction {target['target_index']}",
-            )
+            # Budget the position as the signer planned it, which only the
+            # signer can: whether a rekey target is listed is not public, and
+            # the account's later transactions in the group leave the
+            # cosigner's signature to its first.
+            target_resources[target["target_index"]] = components[target["target_index"]].get("lsig_resources")
 
         primary_response, passthrough, primary_request_id = _request_bounded_primary_passthrough(
             user_client,

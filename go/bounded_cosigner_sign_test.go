@@ -61,6 +61,7 @@ func TestSignPreparedCosignedGroupOneTarget(t *testing.T) {
 				Components: []Component{{
 					TargetIndex:     0,
 					Kind:            ComponentTargetKindBase,
+					LsigResources:   testComponentResources(),
 					AuthAddress:     bounded,
 					BaseSignatures:  []string{"base-sig"},
 					RuntimeArgs:     map[string]string{"proof": "aabb"},
@@ -187,6 +188,7 @@ func TestSignPreparedCosignedGroupSkipsTheCosignerOnAListedRekey(t *testing.T) {
 				RequestID: req.RequestID,
 				Components: []Component{{
 					TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: bounded,
+					LsigResources:  testComponentResources(),
 					BaseSignatures: []string{"base-sig"}, AssemblyReceipt: "receipt",
 					SignatureScheme: "aplane.falcon1024.v1", Path: ComponentPathListedRekey,
 				}},
@@ -247,13 +249,6 @@ func TestSignPreparedCosignedGroupSkipsTheCosignerOnAListedRekey(t *testing.T) {
 	if len(result.SignedGroup) != 1 || len(result.CosignerComponentResponses) != 0 {
 		t.Fatalf("result = %+v, want a signed group and no cosigner response", result)
 	}
-	resources, err := componentPathResources(key, ComponentPathListedRekey)
-	if err != nil || resources.ArgumentBytes != 1583 {
-		t.Fatalf("listed rekey resources = %+v, %v", resources, err)
-	}
-	if _, err := componentPathResources(key, "admin_rekey"); err == nil {
-		t.Fatal("an unknown path selected resources")
-	}
 }
 
 // A non-listed_rekey component path outside host.cosigner.required_on must also
@@ -280,6 +275,7 @@ func TestSignPreparedCosignedGroupSkipsCosignerWhenPathIsOutsideRequiredOn(t *te
 				RequestID: req.RequestID,
 				Components: []Component{{
 					TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: bounded,
+					LsigResources:  testComponentResources(),
 					BaseSignatures: []string{"base-sig"}, AssemblyReceipt: "receipt",
 					SignatureScheme: "aplane.falcon1024.v1", Path: ComponentPathSpend,
 				}},
@@ -398,6 +394,7 @@ func TestSignPreparedCosignedGroupTreatsRekeyOnlySpendAsPrimaryPassthrough(t *te
 				RequestID: req.RequestID,
 				Components: []Component{{
 					TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: corridor,
+					LsigResources:  testComponentResources(),
 					BaseSignatures: []string{"base-sig"}, AssemblyReceipt: "receipt",
 					SignatureScheme: "aplane.falcon1024.v1", Path: ComponentPathSpend,
 				}},
@@ -634,6 +631,7 @@ func TestSignPreparedCosignedGroupSendsAHeldPrimaryAsTheSignersOwn(t *testing.T)
 						Components: []Component{{
 							TargetIndex:     0,
 							Kind:            ComponentTargetKindBase,
+							LsigResources:   testComponentResources(),
 							AuthAddress:     bounded,
 							BaseSignatures:  []string{"base-sig"},
 							AssemblyReceipt: "receipt",
@@ -842,6 +840,7 @@ func TestUnifiedBoundedComponentRejectsMissingFrozenGroup(t *testing.T) {
 func TestUnifiedBoundedComponentResponseRejectsMalformedTargets(t *testing.T) {
 	valid := Component{
 		TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: "BOUNDED",
+		LsigResources:  testComponentResources(),
 		BaseSignatures: []string{"base"}, AssemblyReceipt: "receipt",
 		SignatureScheme: "aplane.falcon1024.v1", Path: ComponentPathSpend,
 	}
@@ -1256,9 +1255,13 @@ func TestSignPreparedCosignedGroupMixedPaths(t *testing.T) {
 					if info := req.ContextualPositions[0].AppCallInfo; info == nil || info.Mode != "primary" {
 						t.Fatalf("bounded component contextual app call info = %+v, want the primary slot's", info)
 					}
+					// The signer reports what it planned for each target, which
+					// the SDK gives the target on the later /sign.
+					planned := map[string]uint64{ComponentPathListedRekey: 1583, ComponentPathSpend: 3358}
 					base := func(index int, account, path string) Component {
 						return Component{
 							TargetIndex: index, Kind: ComponentTargetKindBase, AuthAddress: account,
+							LsigResources:  &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: planned[path], MaxOpcodeCost: 20000},
 							BaseSignatures: []string{"base-sig"}, AssemblyReceipt: "receipt",
 							SignatureScheme: "aplane.falcon1024.v1", Path: path,
 						}
@@ -1465,4 +1468,9 @@ func TestVerifyAssembledGroupRejectsMismatches(t *testing.T) {
 			}
 		})
 	}
+}
+
+// testComponentResources is what a mock signer plans for a base target.
+func testComponentResources() *LogicSigResourceUsage {
+	return &LogicSigResourceUsage{ProgramBytes: 1_500, ArgumentBytes: 1_232, MaxOpcodeCost: 20_000}
 }
