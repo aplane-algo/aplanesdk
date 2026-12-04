@@ -1230,6 +1230,7 @@ class TestSpecializedLowLevelEndpoints:
             "runtime_args": {},
             "assembly_receipt": "",
             "path": "",
+            "lsig_resources": None,
         }
 
     def test_request_components_judges_a_left_out_target_index_as_position_0(self):
@@ -1334,7 +1335,7 @@ class TestSpecializedLowLevelEndpoints:
                     "kind": "base",
                     "auth_address": "BOUNDED",
                     "base_signatures": ["base-sig"],
-                    "assembly_receipt": "receipt",
+                    "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "receipt",
                     "signature_scheme": "aplane.falcon1024.v1",
                     "path": "spend",
                 }],
@@ -1361,7 +1362,7 @@ class TestSpecializedLowLevelEndpoints:
                     "target_index": 0,
                     "auth_address": "BOUNDED",
                     "base_signatures": ["base-sig"],
-                    "assembly_receipt": "receipt",
+                    "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "receipt",
                     "cosigner_signature": "cosigner-sig",
                 }],
             })
@@ -1494,7 +1495,7 @@ class TestSignPreparedCosignedGroup:
                 derived_args=[],
                 argument_layout=[],
                 cosigner=HostCosignerInfo(
-                    contract="cosigner1",
+                    contract="cosigner2",
                     component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                     public_key_hex="aabbcc",
                     component_key_id="",
@@ -1742,7 +1743,7 @@ class TestSignPreparedCosignedGroup:
             components=[{
                 "target_index": 0, "kind": COMPONENT_TARGET_KIND_BASE,
                 "auth_address": bounded, "base_signatures": ["base-sig"],
-                "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
+                "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
                 "path": COMPONENT_PATH_LISTED_REKEY,
             }],
         ))
@@ -1789,7 +1790,7 @@ class TestSignPreparedCosignedGroup:
                     spend_effects=["pay"], max_fee=1000, layer3_policy="merkle_allowlist"
                 ),
                 cosigner=HostCosignerInfo(
-                    contract="cosigner1",
+                    contract="cosigner2",
                     component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                     public_key_hex="aabb",
                     required_on=["spend", "spending_rekey"],
@@ -1821,7 +1822,7 @@ class TestSignPreparedCosignedGroup:
             components=[{
                 "target_index": 0, "kind": COMPONENT_TARGET_KIND_BASE,
                 "auth_address": bounded, "base_signatures": ["base-sig"],
-                "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
+                "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
                 "path": COMPONENT_PATH_SPEND,
             }],
         ))
@@ -1868,7 +1869,7 @@ class TestSignPreparedCosignedGroup:
                     spend_effects=["pay"], max_fee=1000, layer3_policy="merkle_allowlist"
                 ),
                 cosigner=HostCosignerInfo(
-                    contract="cosigner1",
+                    contract="cosigner2",
                     component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                     public_key_hex="aabb",
                     required_on=[COMPONENT_PATH_SPENDING_REKEY],
@@ -1933,7 +1934,7 @@ class TestSignPreparedCosignedGroup:
                     derived_args=[],
                     argument_layout=[],
                     cosigner=HostCosignerInfo(
-                        contract="cosigner1",
+                        contract="cosigner2",
                         component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                         public_key_hex="aabb",
                         required_on=["spend", "spending_rekey"],
@@ -1942,11 +1943,15 @@ class TestSignPreparedCosignedGroup:
                 ),
             )
 
+        # The signer reports what it planned for each target, which the SDK
+        # gives the target on the later /sign.
+        planned = {COMPONENT_PATH_LISTED_REKEY: 1583, COMPONENT_PATH_SPEND: 3358}
+
         def base(index, account, path):
             return {
                 "target_index": index, "kind": COMPONENT_TARGET_KIND_BASE,
                 "auth_address": account, "base_signatures": ["base-sig"],
-                "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
+                "lsig_resources": {"program_bytes": 5308, "argument_bytes": planned[path], "max_opcode_cost": 20000}, "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
                 "path": path,
             }
 
@@ -2048,7 +2053,7 @@ class TestSignPreparedCosignedGroup:
                 components=[{
                     "target_index": 0, "kind": COMPONENT_TARGET_KIND_BASE,
                     "auth_address": bounded, "base_signatures": ["base-sig"],
-                    "runtime_args": {"proof": "aabb"}, "assembly_receipt": "receipt",
+                    "runtime_args": {"proof": "aabb"}, "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "receipt",
                     "signature_scheme": "aplane.falcon1024.v1", "path": "spend",
                 }],
             )
@@ -2123,7 +2128,7 @@ class TestSignPreparedCosignedGroup:
                                 spend_effects=["pay"], max_fee=1000, layer3_policy="merkle_allowlist"
                             ),
                             cosigner=HostCosignerInfo(
-                                contract="cosigner1",
+                                contract="cosigner2",
                                 component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                                 public_key_hex="aabb",
                                 required_on=["spend"],
@@ -2224,7 +2229,7 @@ class TestSignPreparedCosignedGroup:
                 components=[{
                     "target_index": 0, "kind": COMPONENT_TARGET_KIND_BASE,
                     "auth_address": bounded, "base_signatures": ["base-sig"],
-                    "assembly_receipt": "receipt",
+                    "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "receipt",
                     "signature_scheme": "aplane.falcon1024.v1", "path": "spend",
                 }],
             )
@@ -2308,7 +2313,7 @@ class TestSignPreparedCosignedGroup:
                                     spend_effects=["pay"], max_fee=1000, layer3_policy="merkle_allowlist"
                                 ),
                                 cosigner=HostCosignerInfo(
-                                    contract="cosigner1",
+                                    contract="cosigner2",
                                     component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                                     public_key_hex="aabb",
                                     required_on=["spend"],
@@ -2412,7 +2417,7 @@ class TestSignPreparedCosignedGroup:
                                 derived_args=[],
                                 argument_layout=[],
                                 cosigner=HostCosignerInfo(
-                                    contract="cosigner1",
+                                    contract="cosigner2",
                                     component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                                     public_key_hex="aabb",
                                 ),
@@ -2454,7 +2459,7 @@ class TestSignPreparedCosignedGroup:
                 components=[{
                     "target_index": 0, "kind": COMPONENT_TARGET_KIND_BASE,
                     "auth_address": corridor, "base_signatures": ["base-sig"],
-                    "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
+                    "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
                     "path": "spend",
                 }],
             )
@@ -2496,7 +2501,7 @@ class TestSignPreparedCosignedGroup:
                         rekey="refused", runtime_args=[], derived_args=[], argument_layout=[],
                         bounds=HostBoundsInfo(spend_effects=["pay"], max_fee=1000, layer3_policy="merkle_allowlist"),
                         cosigner=HostCosignerInfo(
-                            contract="cosigner1", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                            contract="cosigner2", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                             public_key_hex="aabb", required_on=["spend"],
                         ),
                     ),
@@ -2512,7 +2517,7 @@ class TestSignPreparedCosignedGroup:
                         rekey="spending_key", runtime_args=[], derived_args=[], argument_layout=[],
                         bounds=HostBoundsInfo(spend_effects=["pay"], max_fee=1000, layer3_policy="fixed_allowlist"),
                         cosigner=HostCosignerInfo(
-                            contract="cosigner1", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                            contract="cosigner2", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                             public_key_hex="aabb", required_on=["spending_rekey"],
                         ),
                     ),
@@ -2526,6 +2531,106 @@ class TestSignPreparedCosignedGroup:
             "assemble_targets": [0],
             "assemble_passthrough": [1],
         }
+
+    def test_cosigned_sender_signs_every_transaction_as_a_target(self):
+        """A Corridor-style account's spend and listed rekey in one group are
+        both base targets: the spend's cosigner signature reaches the account's
+        whole group, so the signer takes its transactions only together. The
+        cosigner is asked about the spend alone, and nothing goes to /sign."""
+        corridor = sdk_test_address(38)
+        receiver = sdk_test_address(39)
+        user = make_client()
+        cosigner = make_client()
+        params = transaction.SuggestedParams(
+            1000, 1, 100, base64.b64encode(bytes(32)).decode(), "testnet-v1.0", flat_fee=True
+        )
+        spend = transaction.PaymentTxn(corridor, params, receiver, 1000)
+        rekey = transaction.PaymentTxn(corridor, params, corridor, 0, rekey_to=sdk_test_address(40))
+        planned_txns = transaction.assign_group_id([spend, rekey])
+        planned_hex = [
+            (b"TX" + base64.b64decode(algo_encoding.msgpack_encode(t))).hex()
+            for t in planned_txns
+        ]
+
+        def signed_hex(t):
+            lsig = transaction.LogicSigAccount(bytes.fromhex("033120320312"))
+            return base64.b64decode(
+                algo_encoding.msgpack_encode(transaction.LogicSigTransaction(t, lsig))
+            ).hex()
+
+        captured = {}
+        user.plan_requests = MagicMock(return_value={"transactions": planned_hex})
+
+        def base_component(req):
+            captured["component_targets"] = [t["target_index"] for t in req.targets]
+            return ComponentResponse(
+                request_id="base-id",
+                components=[{
+                    "target_index": t["target_index"], "kind": COMPONENT_TARGET_KIND_BASE,
+                    "auth_address": corridor, "base_signatures": ["base-sig"],
+                    "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000},
+                    "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
+                    "path": "spend" if t["target_index"] == 0 else COMPONENT_PATH_LISTED_REKEY,
+                } for t in req.targets],
+            )
+
+        def cosigner_component(req):
+            captured["cosigner_targets"] = [t["target_index"] for t in req.targets]
+            return component_response(
+                request_id="cosigner-id",
+                signatures=[component_signature(0, "cosigner-sig", KEY_TYPE_WITNESS_FALCON1024)],
+            )
+
+        user.request_components = MagicMock(side_effect=base_component)
+        cosigner.request_components = MagicMock(side_effect=cosigner_component)
+        user.sign_requests = MagicMock(side_effect=AssertionError("a cosigned sender's transaction went to /sign"))
+
+        def assemble(req):
+            captured["assemble_targets"] = [t.target_index for t in req.targets]
+            captured["cosigned"] = [t.target_index for t in req.targets if t.cosigner_signature]
+            return AssemblyResponse(
+                request_id="assembly-id",
+                signed_group=[signed_hex(planned_txns[0]), signed_hex(planned_txns[1])],
+            )
+
+        user.request_assemble = MagicMock(side_effect=assemble)
+        key = KeyInfo(
+            address=corridor, key_type="aplane.falcon1024.v1",
+            signing_flow=SIGNING_FLOW_COSIGNED2,
+            cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+            logic_sig_resources=LogicSigResourceProfile(
+                spend=LogicSigResourceUsage(5308, 3358, 20000),
+                listed_rekey=LogicSigResourceUsage(5308, 1583, 20000),
+            ),
+            host=HostInfo(
+                contract="bounded2",
+                base_signature_arg_layout=HostSignatureArgLayout(count=1, max_sizes=[1280]),
+                rekey="refused", runtime_args=[], derived_args=[], argument_layout=[],
+                bounds=HostBoundsInfo(spend_effects=["pay"], max_fee=1000, layer3_policy="merkle_allowlist"),
+                cosigner=HostCosignerInfo(
+                    contract="cosigner2", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                    public_key_hex="aabb", required_on=["spend"],
+                ),
+                rekey_list=HostRekeyListInfo(contract="rekey_list1", depth=4),
+            ),
+        )
+        result = sign_prepared_cosigned_group(
+            user_client=user,
+            cosigner_client=cosigner,
+            cosigner_component_key="COSIGNER_COMPONENT",
+            prepared_group=PreparedGroup([
+                held(PreparedTransaction(transaction=spend, auth_address=corridor), key),
+                PreparedTransaction(transaction=rekey, auth_address=corridor),
+            ]),
+        )
+        assert len(result.signed_group) == 2
+        assert captured == {
+            "component_targets": [0, 1],
+            "cosigner_targets": [0],
+            "assemble_targets": [0, 1],
+            "cosigned": [0],
+        }
+        user.sign_requests.assert_not_called()
 
     def test_refuses_group_with_no_cosigned_path(self):
         corridor = sdk_test_address(34)
@@ -2549,7 +2654,7 @@ class TestSignPreparedCosignedGroup:
                         rekey="refused", runtime_args=[], derived_args=[], argument_layout=[],
                         bounds=HostBoundsInfo(spend_effects=["pay"], max_fee=1000, layer3_policy="merkle_allowlist"),
                         cosigner=HostCosignerInfo(
-                            contract="cosigner1", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                            contract="cosigner2", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                             public_key_hex="aabb", required_on=["spend"],
                         ),
                     ),
@@ -2566,7 +2671,7 @@ class TestSignPreparedCosignedGroup:
                         rekey="spending_key", runtime_args=[], derived_args=[], argument_layout=[],
                         bounds=HostBoundsInfo(spend_effects=["pay"], max_fee=1000, layer3_policy="fixed_allowlist"),
                         cosigner=HostCosignerInfo(
-                            contract="cosigner1", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                            contract="cosigner2", component_key_type=KEY_TYPE_WITNESS_FALCON1024,
                             public_key_hex="aabb", required_on=["spending_rekey"],
                         ),
                     ),

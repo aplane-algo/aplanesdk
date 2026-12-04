@@ -153,6 +153,7 @@ export class CosignedUser {
               auth_address: item.auth_address,
               base_signatures: ["base-sig"],
               runtime_args: { proof: "aabb" },
+              lsig_resources: { program_bytes: 1500, argument_bytes: 1232, max_opcode_cost: 20000 },
               assembly_receipt: "receipt",
               signature_scheme: "aplane.falcon1024.v1",
               path: this.pathFor(item.target_index),

@@ -59,7 +59,6 @@ type cosignedSignTarget struct {
 	CosignerPublicKeyHex     string
 	CosignerComponentKeyType string
 	CosignerRequiredOn       []string
-	LogicSigResources        *LogicSigResourceUsage
 	AppCallInfo              *AppCallInfo
 	// MaySkipCosigner says the position may take the listed rekey path without
 	// a cosigner (a rekey of an account with a rekey-to list); only its base

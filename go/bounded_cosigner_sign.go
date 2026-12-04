@@ -16,7 +16,9 @@ import (
 // cosignedPositionNeedsCosignedFlow reports whether a cosigned2 key's
 // transaction requires the cosigned2 component flow. Paths outside
 // host.cosigner.required_on (rekey-only spends and Corridor listed rekeys)
-// sign directly through /sign; missing required_on fails closed into cosigned2.
+// sign directly through /sign unless another transaction from the same sender
+// needs the flow (cosignedFlowSenders); missing required_on fails closed into
+// cosigned2.
 func cosignedPositionNeedsCosignedFlow(key *KeyInfo, txn *types.Transaction) bool {
 	if key.Host == nil || key.Host.Cosigner == nil || len(key.Host.Cosigner.RequiredOn) == 0 {
 		return true
@@ -25,6 +27,24 @@ func cosignedPositionNeedsCosignedFlow(key *KeyInfo, txn *types.Transaction) boo
 		return slices.Contains(key.Host.Cosigner.RequiredOn, ComponentPathSpend)
 	}
 	return slices.Contains(key.Host.Cosigner.RequiredOn, ComponentPathSpendingRekey)
+}
+
+// cosignedFlowSenders are the senders with a transaction that needs the
+// cosigned2 flow. Each of their transactions is a base target, a path without
+// a cosigner (a listed rekey) included: the sender's first transaction carries
+// the cosigner's one signature for them all, so the signer takes them only
+// together, where the cosigner judges each.
+func cosignedFlowSenders(prepared []PreparedTransaction, signerKeys []KeyInfo) map[types.Address]bool {
+	senders := make(map[types.Address]bool)
+	for _, item := range prepared {
+		if item.Transaction == nil {
+			continue
+		}
+		if key, ok := findSpendableKey(signerKeys, item.AuthAddress); ok && key.SigningFlow == SigningFlowCosigned2 && cosignedPositionNeedsCosignedFlow(&key, item.Transaction) {
+			senders[item.Transaction.Sender] = true
+		}
+	}
+	return senders
 }
 
 // signPreparedCosignedGroup is the cosigned2 choreography behind
@@ -45,7 +65,6 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 	primaryTargets := make([]cosignedPrimarySignTarget, 0, len(prepared))
 	appCallInfo := make(map[int]*AppCallInfo, len(prepared))
 	targetResources := make(map[int]*LogicSigResourceUsage)
-	targetKeys := make(map[int]*KeyInfo)
 	targetMaxFees := make(map[int]uint64)
 	// One read of the signer's keys for the whole group, refreshed when its
 	// keyset revision has changed since the list was cached.
@@ -53,6 +72,7 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 	if err != nil {
 		return nil, fmt.Errorf("resolve signer keys: %w", err)
 	}
+	cosignedSenders := cosignedFlowSenders(prepared, signerKeys)
 	for i, item := range prepared {
 		if len(item.SignedTransaction) != 0 {
 			return nil, fmt.Errorf("prepared transaction %d: passthrough entries are not supported in prepared cosigned groups", i)
@@ -75,12 +95,13 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 		appCallInfo[i] = item.AppCallInfo
 
 		switch {
-		case key.SigningFlow == SigningFlowCosigned2 && cosignedPositionNeedsCosignedFlow(key, item.Transaction):
-			resources, err := selectedPreparedResources(key, item.Transaction)
-			if err != nil {
+		case key.SigningFlow == SigningFlowCosigned2 && cosignedSenders[item.Transaction.Sender]:
+			// The key must publish resources for the position's path, and a
+			// rekey must be one it authorizes. The signer plans the group, and
+			// its base component reports what it planned for the target.
+			if resources, err := selectedPreparedResources(key, item.Transaction); err != nil {
 				return nil, fmt.Errorf("prepared transaction %d: %w", i, err)
-			}
-			if resources == nil {
+			} else if resources == nil {
 				return nil, fmt.Errorf("prepared transaction %d: host LogicSig resources are unavailable", i)
 			}
 			req, err := item.SignRequest()
@@ -88,8 +109,6 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 				return nil, fmt.Errorf("prepared transaction %d: %w", i, err)
 			}
 			requests[i] = req
-			targetResources[i] = resources
-			targetKeys[i] = key
 			if key.Host == nil {
 				return nil, fmt.Errorf("prepared transaction %d: host metadata is required", i)
 			}
@@ -111,7 +130,6 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 				CosignerPublicKeyHex:     boundedCosignerPublicKey(key),
 				CosignerComponentKeyType: boundedCosignerComponentKeyType(key),
 				CosignerRequiredOn:       requiredOn,
-				LogicSigResources:        resources,
 				AppCallInfo:              item.AppCallInfo,
 				MaySkipCosigner:          maySkipCosigner,
 			})
@@ -212,13 +230,14 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 		if !ok {
 			return nil, fmt.Errorf("signer returned no base component for target index %d", target.TargetIndex)
 		}
-		// Budget the position on the path the signer named, which only the
-		// signer can choose: whether a rekey target is listed is not public.
-		resources, err := componentPathResources(targetKeys[target.TargetIndex], component.Path)
-		if err != nil {
-			return nil, fmt.Errorf("prepared transaction %d: %w", target.TargetIndex, err)
+		// Budget the position as the signer planned it, which only the
+		// signer can: whether a rekey target is listed is not public, and the
+		// account's later transactions in the group leave the cosigner's
+		// signature to its first.
+		if component.LsigResources != nil {
+			resources := *component.LsigResources
+			targetResources[target.TargetIndex] = &resources
 		}
-		targetResources[target.TargetIndex] = resources
 	}
 
 	result := &CosignedSignResult{BoundedComponentResponse: componentResp, PlanMutations: planResp.Mutations}
@@ -309,28 +328,6 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 	return result, nil
 }
 
-// componentPathResources is the key's LogicSig resource profile for the path a
-// base component named.
-func componentPathResources(key *KeyInfo, path string) (*LogicSigResourceUsage, error) {
-	if key == nil || key.LogicSigResources == nil {
-		return nil, fmt.Errorf("host LogicSig resources are unavailable")
-	}
-	var selected *LogicSigResourceUsage
-	switch path {
-	case ComponentPathSpend:
-		selected = key.LogicSigResources.Spend
-	case ComponentPathSpendingRekey:
-		selected = key.LogicSigResources.SpendingRekey
-	case ComponentPathListedRekey:
-		selected = key.LogicSigResources.ListedRekey
-	}
-	if selected == nil {
-		return nil, fmt.Errorf("signer key publishes no LogicSig resources for path %q", path)
-	}
-	copy := *selected
-	return &copy, nil
-}
-
 func requestBoundedPrimaryPassthrough(
 	ctx context.Context,
 	client *SignerClient,
@@ -361,6 +358,9 @@ func requestBoundedPrimaryPassthrough(
 				TxnBytesHex: txnHex, LsigResources: cosignedDummyLogicSigResources(),
 			}
 		case targets[i].CosignedAccount != "":
+			if targetResources[i] == nil {
+				return nil, fmt.Errorf("signer returned no lsig_resources for the base component of target %d", i)
+			}
 			requests[i] = SignRequest{TxnBytesHex: txnHex, LsigResources: targetResources[i]}
 		default:
 			target, ok := primaryByIndex[i]

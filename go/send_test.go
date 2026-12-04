@@ -1184,6 +1184,7 @@ func cosignedSendFixtureFor(t *testing.T, fault string, primary bool, cosignerKe
 			}
 			json.NewEncoder(w).Encode(ComponentResponse{RequestID: req.RequestID, Components: []Component{{
 				TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: bounded,
+				LsigResources:  testComponentResources(),
 				BaseSignatures: []string{"base-sig"}, RuntimeArgs: map[string]string{"proof": "aabb"},
 				AssemblyReceipt: "receipt", SignatureScheme: "aplane.falcon1024.v1", Path: ComponentPathSpend,
 			}}})

@@ -701,6 +701,14 @@ export interface Component {
    * request only, since assembly classifies again.
    */
   path?: ComponentPath;
+  /**
+   * On a base component, what the signer planned for the target in the frozen
+   * group: the resources a client gives the target when it signs the group's
+   * other positions through /sign. A transaction after its account's first in
+   * the group plans less than its path, since the first carries the
+   * cosigner's signature.
+   */
+  lsig_resources?: { program_bytes: number; argument_bytes: number; max_opcode_cost: number };
 }
 
 /** Whether a base component's path takes a cosigner component under requiredOn. */

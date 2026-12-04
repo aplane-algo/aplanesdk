@@ -921,7 +921,7 @@ def _cosigned_key(address, public_key_hex):
             derived_args=[],
             argument_layout=[],
             cosigner=HostCosignerInfo(
-                contract="cosigner1",
+                contract="cosigner2",
                 component_key_type=WITNESS,
                 public_key_hex=public_key_hex,
                 required_on=["spend"],
@@ -978,7 +978,7 @@ class TestCosignedOrder:
                         "kind": "base",
                         "auth_address": account,
                         "base_signatures": ["base-sig"],
-                        "assembly_receipt": "receipt",
+                        "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "receipt",
                         "signature_scheme": "aplane.falcon1024.v1",
                         "path": "spend",
                     }

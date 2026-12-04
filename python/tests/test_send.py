@@ -450,7 +450,7 @@ class TestABodyThatCannotBeEncoded:
             "target_index": 0,
             "auth_address": fake_signer.account(41),
             "base_signatures": ["aa"],
-            "assembly_receipt": "bb",
+            "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "bb",
             "runtime_args": {"a": float("nan")},
         }
         with pytest.raises(ValueError, match="failed to encode assembly request"):
@@ -857,7 +857,7 @@ class CosignedFixture:
                             "auth_address": self.bounded,
                             "base_signatures": ["base-sig"],
                             "runtime_args": {"proof": "aabb"},
-                            "assembly_receipt": "receipt",
+                            "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "receipt",
                             "signature_scheme": "aplane.falcon1024.v1",
                             "path": self.path,
                         }
@@ -1166,7 +1166,6 @@ class TestAFaultAfterTheSignerAnswered:
         "patched,boom,answered",
         [
             # Between the base components' answer and the cosigner's request.
-            ("_component_path_resources", TypeError("bad path table"), "user component"),
             ("_component_request_for_indices", KeyError("targets"), "user component"),
             # After the cosigner answered: the last answer is the cosigner's.
             ("_component_signatures_by_index", KeyError("signature"), "cosigner component"),
@@ -1209,10 +1208,10 @@ class TestAFaultAfterTheSignerAnswered:
     def test_a_refusal_between_the_cosigned_requests_stays_a_refusal(self, fakes, monkeypatch):
         fixture = CosignedFixture(fakes)
         monkeypatch.setattr(
-            "aplanesdk.signer._component_path_resources",
-            _raises(SignerError("signer key publishes no LogicSig resources")),
+            "aplanesdk.signer._component_request_for_indices",
+            _raises(SignerError("no component request")),
         )
-        with pytest.raises(SignerError, match="publishes no LogicSig resources") as excinfo:
+        with pytest.raises(SignerError, match="no component request") as excinfo:
             self._cosigned_send(fixture)
         assert not isinstance(excinfo.value, SignOutcomeUnknownError)
         assert type(excinfo.value) is SignerError
