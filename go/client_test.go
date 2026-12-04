@@ -1319,7 +1319,7 @@ func TestRequestComponentsRejectsUnrequestedTargetKind(t *testing.T) {
 			Components: []Component{{
 				TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: "BOUNDED",
 				BaseSignatures: []string{"aabb"}, AssemblyReceipt: "ccdd", SignatureScheme: KeyTypeWitnessFalcon1024,
-				Path: ComponentPathSpend,
+				Path: ComponentPathSpend, LsigResources: testComponentResources(),
 			}},
 		})
 	})

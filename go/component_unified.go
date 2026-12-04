@@ -107,7 +107,7 @@ func (r ComponentResponse) Validate() error {
 		seen[component.TargetIndex] = true
 		switch component.Kind {
 		case ComponentTargetKindCosigner:
-			if component.Signature == "" || component.SignatureScheme == "" || len(component.BaseSignatures) != 0 || component.AssemblyReceipt != "" || component.Path != "" {
+			if component.Signature == "" || component.SignatureScheme == "" || len(component.BaseSignatures) != 0 || component.AssemblyReceipt != "" || component.Path != "" || component.LsigResources != nil {
 				return fmt.Errorf("component %d has invalid signature material", i+1)
 			}
 		case ComponentTargetKindBase:
@@ -118,6 +118,14 @@ func (r ComponentResponse) Validate() error {
 			case ComponentPathSpend, ComponentPathSpendingRekey, ComponentPathListedRekey:
 			default:
 				return fmt.Errorf("component %d has unknown path %q", i+1, component.Path)
+			}
+			// What the signer planned for the target, which the SDK gives it
+			// when it signs the group's other positions.
+			if component.LsigResources == nil {
+				return fmt.Errorf("component %d has no lsig_resources", i+1)
+			}
+			if err := component.LsigResources.validate(); err != nil {
+				return fmt.Errorf("component %d lsig_resources: %w", i+1, err)
 			}
 		default:
 			return fmt.Errorf("component %d has unsupported kind %q", i+1, component.Kind)

@@ -872,6 +872,32 @@ func TestUnifiedBoundedComponentResponseRejectsMalformedTargets(t *testing.T) {
 			}()},
 			want: "unknown path",
 		},
+		{
+			name: "no planned resources",
+			components: []Component{func() Component {
+				item := valid
+				item.LsigResources = nil
+				return item
+			}()},
+			want: "no lsig_resources",
+		},
+		{
+			name: "planned resources outside the limits",
+			components: []Component{func() Component {
+				item := valid
+				item.LsigResources = &LogicSigResourceUsage{ProgramBytes: 16_001, MaxOpcodeCost: 20_000}
+				return item
+			}()},
+			want: "lsig_resources",
+		},
+		{
+			name: "cosigner component with planned resources",
+			components: []Component{{
+				TargetIndex: 0, Kind: ComponentTargetKindCosigner, Signature: "sig",
+				SignatureScheme: KeyTypeWitnessFalcon1024, LsigResources: testComponentResources(),
+			}},
+			want: "invalid signature material",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

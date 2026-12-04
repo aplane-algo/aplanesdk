@@ -450,7 +450,7 @@ class TestABodyThatCannotBeEncoded:
             "target_index": 0,
             "auth_address": fake_signer.account(41),
             "base_signatures": ["aa"],
-            "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "bb",
+            "assembly_receipt": "bb",
             "runtime_args": {"a": float("nan")},
         }
         with pytest.raises(ValueError, match="failed to encode assembly request"):

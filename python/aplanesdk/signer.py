@@ -3810,7 +3810,7 @@ def _validate_component_response(
         if kind == COMPONENT_TARGET_KIND_COSIGNER:
             if (not component.get("signature") or not component.get("signature_scheme")
                     or component.get("base_signatures") or component.get("assembly_receipt")
-                    or component.get("path")):
+                    or component.get("path") or component.get("lsig_resources") is not None):
                 raise ValueError(f"component {index} has invalid signature material")
         elif kind == COMPONENT_TARGET_KIND_BASE:
             if (not component.get("auth_address") or not component.get("base_signatures")
@@ -3819,6 +3819,12 @@ def _validate_component_response(
                 raise ValueError(f"component {index} has invalid base material")
             if component.get("path") not in COMPONENT_PATHS:
                 raise ValueError(f"component {index} has unknown path {component.get('path')!r}")
+            # What the signer planned for the target, which the SDK gives it
+            # when it signs the group's other positions.
+            planned = _parse_lsig_resource_usage(component.get("lsig_resources"))
+            if planned is None:
+                raise ValueError(f"component {index} has no lsig_resources")
+            _validate_lsig_resources(planned, f"component {index}")
         else:
             raise ValueError(f"component {index} has unsupported kind")
 
@@ -9444,11 +9450,11 @@ def sign_prepared_cosigned_group(
     A target's cosigner comes from ``cosigner_resolver``, else
     ``cosigner_client`` with ``cosigner_component_key``, else, when the user
     client was made by from_env, from its endpoint registry
-    (EndpointCosignerResolver). Every target that cannot take the listed
-    path is resolved before anything is asked to sign, so a failure there is
-    a plain error with nothing signed; a rekey of an account with a rekey
-    list is resolved after its base component, only if its path needs the
-    cosigner.
+    (EndpointCosignerResolver). Every target sure to need the cosigner is
+    resolved before anything is asked to sign, so a failure there is a plain
+    error with nothing signed; a target whose path is outside required_on, or
+    a rekey of an account with a rekey list, is resolved after its base
+    component, only if its path needs the cosigner.
     """
     if user_client is None:
         raise SignerError("user_client is required")
@@ -9556,8 +9562,9 @@ def sign_prepared_cosigned_group(
 
     # Every target that is sure to need its cosigner is resolved now, before
     # anything is asked to sign: a failure is then a plain error with nothing
-    # signed. Rekeys on an account with a rekey list are resolved only once
-    # their base component says they need the cosigner. What the resolver
+    # signed. A target whose path is outside required_on, or a rekey on an
+    # account with a rekey list, is resolved only once its base component
+    # says it needs the cosigner. What the resolver
     # raises is its own error, never an unknown outcome, so it passes as it is.
     cosigners: Dict[int, tuple] = {}
     for up_front in _cosigner_resolution_order(
@@ -9642,7 +9649,9 @@ def sign_prepared_cosigned_group(
             # signer can: whether a rekey target is listed is not public, and
             # the account's later transactions in the group leave the
             # cosigner's signature to its first.
-            target_resources[target["target_index"]] = components[target["target_index"]].get("lsig_resources")
+            target_resources[target["target_index"]] = _parse_lsig_resource_usage(
+                components[target["target_index"]].get("lsig_resources")
+            )
 
         primary_response, passthrough, primary_request_id = _request_bounded_primary_passthrough(
             user_client,
@@ -9662,8 +9671,8 @@ def sign_prepared_cosigned_group(
     # The user side is complete, including ordinary primary positions. Only
     # now may the SDK disclose the frozen group to the cosigner endpoint, and
     # only for the targets that need it: a listed rekey takes no cosigner. A
-    # rekey that could have taken the listed path and did not is resolved
-    # only now. What the caller's resolver raises is its own error, not a
+    # target that might have needed none (see may_skip_cosigner) and does is
+    # resolved only now. What the caller's resolver raises is its own error, not a
     # fault of the SDK's, so it passes as it is.
     for late in _cosigner_resolution_order(
         [

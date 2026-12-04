@@ -49,6 +49,7 @@ from aplanesdk.signer import (
     PreparedTransaction,
     PreparedGroup,
     COMPONENT_TARGET_KIND_BASE,
+    COMPONENT_TARGET_KIND_COSIGNER,
     COMPONENT_PATH_SPEND,
     COMPONENT_PATH_SPENDING_REKEY,
     COMPONENT_PATH_LISTED_REKEY,
@@ -63,6 +64,7 @@ from aplanesdk.signer import (
     _request_bounded_primary_passthrough,
     _sign_cosigned_dummies,
     _validate_bounded_component_request,
+    _checked_component_response,
     _validate_group_mutations,
     _decode_request_slots,
     _validate_bounded_target_fees,
@@ -1362,7 +1364,7 @@ class TestSpecializedLowLevelEndpoints:
                     "target_index": 0,
                     "auth_address": "BOUNDED",
                     "base_signatures": ["base-sig"],
-                    "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "receipt",
+                    "assembly_receipt": "receipt",
                     "cosigner_signature": "cosigner-sig",
                 }],
             })
@@ -2459,7 +2461,9 @@ class TestSignPreparedCosignedGroup:
                 components=[{
                     "target_index": 0, "kind": COMPONENT_TARGET_KIND_BASE,
                     "auth_address": corridor, "base_signatures": ["base-sig"],
-                    "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000}, "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
+                    # A newer signer's extra field is ignored.
+                    "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000, "future_field": 7},
+                    "assembly_receipt": "receipt", "signature_scheme": "aplane.falcon1024.v1",
                     "path": "spend",
                 }],
             )
@@ -4939,3 +4943,51 @@ def test_cosigned_dummy_declaration_counts_the_program_cost():
     assert one_dummy == 40_002 and one_dummy > 2 * per_transaction
     two_dummies = target + 2 * dummy.max_opcode_cost
     assert two_dummies == 40_005 and two_dummies <= 3 * per_transaction
+
+
+class TestComponentPlannedResources:
+    """A base component reports what the signer planned for its target, within
+    the LogicSig limits, and a cosigner component reports none; a missing or
+    malformed report is a refusal, and a newer signer's extra field is ignored."""
+
+    @staticmethod
+    def check(component):
+        request = {"request_id": "req-1", "group_bytes_hex": ["5458aa"], "targets": [
+            {"target_index": 0, "kind": component["kind"]},
+        ]}
+        return _checked_component_response({"request_id": "req-1", "components": [component]}, request)
+
+    @staticmethod
+    def base(resources):
+        component = {
+            "target_index": 0, "kind": COMPONENT_TARGET_KIND_BASE, "auth_address": "BOUNDED",
+            "base_signatures": ["aa"], "assembly_receipt": "bb", "signature_scheme": "aplane.falcon1024.v1",
+            "path": "spend",
+        }
+        if resources is not None:
+            component["lsig_resources"] = resources
+        return component
+
+    def test_planned_resources_are_accepted(self):
+        self.check(self.base({"program_bytes": 2500, "argument_bytes": 2655, "max_opcode_cost": 20000}))
+        self.check(self.base({"program_bytes": 2500, "argument_bytes": 2655, "max_opcode_cost": 20000, "future_field": 7}))
+
+    @pytest.mark.parametrize("resources", [
+        None,
+        {"argument_bytes": 2655, "max_opcode_cost": 20000},
+        {"program_bytes": 16_001, "argument_bytes": 0, "max_opcode_cost": 20000},
+        {"program_bytes": 2500, "argument_bytes": 0, "max_opcode_cost": 0},
+        {"program_bytes": "2500", "argument_bytes": 0, "max_opcode_cost": 20000},
+    ])
+    def test_missing_or_malformed_resources_are_refused(self, resources):
+        with pytest.raises(SignerError):
+            self.check(self.base(resources))
+
+    def test_cosigner_component_with_resources_is_refused(self):
+        with pytest.raises(SignerError, match="invalid signature material"):
+            self.check({
+                "target_index": 0, "kind": COMPONENT_TARGET_KIND_COSIGNER, "signature": "aa",
+                "signature_scheme": KEY_TYPE_WITNESS_FALCON1024,
+                "lsig_resources": {"program_bytes": 2500, "argument_bytes": 0, "max_opcode_cost": 20000},
+            })
+
