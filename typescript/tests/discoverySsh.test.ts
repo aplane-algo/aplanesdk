@@ -139,7 +139,6 @@ describe("cosigner discovery over SSH", () => {
         cosignedAccount: account,
         cosignerPublicKeyHex: WITNESS,
         cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
-        logicSigResources: { programBytes: 1, argumentBytes: 1, maxOpcodeCost: 1 },
       }),
       (error: unknown) => {
         assert.ok(error instanceof CosignerDiscoveryError, `error is ${String(error)}`);
@@ -171,7 +170,6 @@ describe("cosigner discovery over SSH", () => {
         cosignedAccount: account,
         cosignerPublicKeyHex: WITNESS,
         cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
-        logicSigResources: { programBytes: 1, argumentBytes: 1, maxOpcodeCost: 1 },
       }),
       (error: unknown) => {
         assert.ok(error instanceof CosignerDiscoveryError, `error is ${String(error)}`);
@@ -276,7 +274,6 @@ describe("an SSH identity file that cannot be used", () => {
           cosignedAccount: account,
           cosignerPublicKeyHex: WITNESS,
           cosignerComponentKeyType: KEY_TYPE_WITNESS_FALCON1024,
-          logicSigResources: { programBytes: 1, argumentBytes: 1, maxOpcodeCost: 1 },
         }),
         (error: unknown) => {
           assert.ok(error instanceof CosignerDiscoveryError, `error is ${String(error)}`);

@@ -9507,10 +9507,13 @@ def sign_prepared_cosigned_group(
             ceiling = _bounded_fee_ceiling(key.host)
             if ceiling is not None:
                 target_max_fees[index] = ceiling
-            # A rekey of an account with a rekey list may take the listed path
-            # without a cosigner; only the signer's base component says whether
+            # A target whose path is outside required_on, or a rekey of an
+            # account with a rekey list, which may take the listed path, may
+            # need no cosigner; only the signer's base component says whether
             # the cosigner is needed.
-            if _rekeys(item.transaction) and key.host.rekey_list is not None:
+            if not _cosigned_position_needs_cosigned_flow(key, item.transaction) or (
+                _rekeys(item.transaction) and key.host.rekey_list is not None
+            ):
                 may_skip_cosigner.add(index)
             targets.append(
                 {

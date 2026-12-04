@@ -818,7 +818,7 @@ rekey targets. A cosigned account (signing flow `cosigned2`) embeds the cosigner
 public key and assembles paths listed in `host.cosigner.required_on` through
 `/sign/assemble`; ordinary `/sign` is not sufficient for cosigned paths (paths
 outside `required_on`, such as rekey-only spends and Corridor listed rekeys,
-route directly through `/sign`, with `SendResult.flow === ""`). Send it with
+route directly through `/sign` when none of the account's transactions in the group needs the cosigner, with `SendResult.flow === ""`). Send it with
 `sendPrepared`, or sign groups that have at least one cosigned path with
 `signPreparedCosignedGroup`, below. `requestComponents` and
 `requestAssemble` are the low-level calls that helper makes, for applications

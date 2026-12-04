@@ -389,14 +389,19 @@ function cosignedFlowSenders(prepared: PreparedTransaction[], signerKeys: KeyInf
 }
 
 /**
- * Whether a cosigned target may skip the cosigner (a rekey of an account with
- * a rekey list). Only the base component answer says whether the cosigner is
- * needed.
+ * Whether a cosigned target may skip the cosigner: its path is outside
+ * required_on (a target only because another transaction from its sender needs
+ * the cosigner), or it is a rekey of an account with a rekey list, which may
+ * take the listed path. Only the base component answer says whether the
+ * cosigner is needed.
  */
 function maySkipCosigner(
   key: KeyInfo | undefined,
   txn: Transaction | null | undefined,
 ): boolean {
+  if (key !== undefined && !cosignedPositionNeedsCosignedFlow(key, txn)) {
+    return true;
+  }
   return setsRekeyTo(txn) && key?.host?.rekeyList !== undefined;
 }
 

@@ -131,7 +131,7 @@ The SDKs read only the current signer wire and client file formats:
   route each transaction of a `cosigned2` account by path against
   `host.cosigner.required_on`: paths outside `required_on` (such as `rekey_only`
   spends and Corridor listed rekeys) sign directly through `/sign` and return
-  `Flow == ""` (`flow === ""` / `flow == ""`), while explicit cosigned helpers
+  `Flow == ""` (`flow === ""` / `flow == ""`) when none of the account's transactions in the group needs the cosigner (when one does, every one of them is a cosigned target), while explicit cosigned helpers
   (`SignPreparedCosignedGroup` / `sign_prepared_cosigned_group` /
   `signPreparedCosignedGroup`) require at least one cosigned path.
 

@@ -1369,8 +1369,8 @@ A cosigned account's LogicSig contract is `plain1` on a plain host, or
 `cosigned2`. These are separate compatibility dimensions. Which paths require
 the cosigner comes from `host.cosigner.required_on`: `send_prepared()` routes
 paths outside `required_on` (such as a rekey-only account's spend or a Corridor
-listed rekey) directly through `/sign` (returning `SendResult.flow == ""`), and
-uses `cosigned2` for paths in `required_on` (where a listed rekey under
+listed rekey) directly through `/sign` (returning `SendResult.flow == ""`) when none of the account's transactions in the group needs the cosigner, and
+uses `cosigned2` for every transaction of an account with one in `required_on` (where a listed rekey under
 `plus_cosigned` still skips the cosigner once the signer's base component
 reports `path: "listed_rekey"`).
 It checks a planned fee against the account's ceiling only on `bounded2`: a
