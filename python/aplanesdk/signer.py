@@ -9389,8 +9389,9 @@ def _cosigned_position_needs_cosigned_flow(key: KeyInfo, txn: Any) -> bool:
     """Whether a cosigned2 key's transaction requires the cosigned2 component flow.
 
     Paths outside host.cosigner.required_on (rekey-only spends and Corridor
-    listed rekeys) sign directly through /sign; missing required_on fails closed
-    into cosigned2.
+    listed rekeys) sign directly through /sign unless another transaction from
+    the same sender needs the flow (_cosigned_flow_senders); missing required_on
+    fails closed into cosigned2.
     """
     required_on = key.host.cosigner.required_on if (key.host and key.host.cosigner) else None
     if not required_on:
@@ -9398,6 +9399,28 @@ def _cosigned_position_needs_cosigned_flow(key: KeyInfo, txn: Any) -> bool:
     if _rekeys(txn):
         return COMPONENT_PATH_SPENDING_REKEY in required_on
     return COMPONENT_PATH_SPEND in required_on
+
+
+def _cosigned_flow_senders(prepared: List[Any], signer_keys: Any) -> set:
+    """The senders with a transaction that needs the cosigned2 flow.
+
+    Each of their transactions is a base target, a path without a cosigner (a
+    listed rekey) included: the sender's first transaction carries the
+    cosigner's one signature for them all, so the signer takes them only
+    together, where the cosigner judges each.
+    """
+    senders = set()
+    for item in prepared:
+        if item.transaction is None or not item.auth_address:
+            continue
+        key = _find_spendable_key(signer_keys, item.auth_address)
+        if (
+            key is not None
+            and key.signing_flow == SIGNING_FLOW_COSIGNED2
+            and _cosigned_position_needs_cosigned_flow(key, item.transaction)
+        ):
+            senders.add(item.transaction.sender)
+    return senders
 
 
 def sign_prepared_cosigned_group(
@@ -9442,6 +9465,7 @@ def sign_prepared_cosigned_group(
     # One read of the signer's keys for the whole call, refreshed when the
     # signer's keyset revision has changed: the lookup the prepare helpers make.
     signer_keys = user_client.list_keys_if_keyset_changed()
+    cosigned_senders = _cosigned_flow_senders(prepared, signer_keys)
     for index, item in enumerate(prepared):
         if item.signed_transaction:
             raise ValueError(
@@ -9462,8 +9486,11 @@ def sign_prepared_cosigned_group(
                 f"prepared transaction {index}: {item.auth_address} is not "
                 "available for signing"
             )
-        if key.signing_flow == SIGNING_FLOW_COSIGNED2 and _cosigned_position_needs_cosigned_flow(key, item.transaction):
-            resources = _require_lsig_resources(
+        if key.signing_flow == SIGNING_FLOW_COSIGNED2 and item.transaction.sender in cosigned_senders:
+            # The key must publish resources for the position's path; the
+            # signer plans the group, and the base component reports what it
+            # planned for the target.
+            _require_lsig_resources(
                 _selected_prepared_resources(key, item.transaction),
                 f"prepared transaction {index}: host",
             )
@@ -9492,7 +9519,6 @@ def sign_prepared_cosigned_group(
                     "cosigner_public_key_hex": _bounded_cosigner_public_key(key),
                     "cosigner_component_key_type": _bounded_cosigner_component_key_type(key),
                     "cosigner_required_on": required_on,
-                    "logic_sig_resources": resources,
                     "app_call_info": item.app_call_info,
                 }
             )

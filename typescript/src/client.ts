@@ -351,8 +351,9 @@ function setsRekeyTo(txn: Transaction | null | undefined): boolean {
 /**
  * Whether a cosigned2 key's transaction requires the cosigned2 component flow.
  * Paths outside host.cosigner.required_on (rekey-only spends and Corridor
- * listed rekeys) sign directly through /sign; missing required_on fails closed
- * into cosigned2.
+ * listed rekeys) sign directly through /sign unless another transaction from
+ * the same sender needs the flow (cosignedFlowSenders); missing required_on
+ * fails closed into cosigned2.
  */
 function cosignedPositionNeedsCosignedFlow(
   key: KeyInfo,
@@ -366,6 +367,25 @@ function cosignedPositionNeedsCosignedFlow(
     return requiredOn.includes(COMPONENT_PATH_SPENDING_REKEY);
   }
   return requiredOn.includes(COMPONENT_PATH_SPEND);
+}
+
+/**
+ * The senders with a transaction that needs the cosigned2 flow. Each of their
+ * transactions is a base target, a path without a cosigner (a listed rekey)
+ * included: the sender's first transaction carries the cosigner's one
+ * signature for them all, so the signer takes them only together, where the
+ * cosigner judges each.
+ */
+function cosignedFlowSenders(prepared: PreparedTransaction[], signerKeys: KeyInfo[]): Set<string> {
+  const senders = new Set<string>();
+  for (const item of prepared) {
+    if (!item.transaction || !item.authAddress) continue;
+    const key = findSpendableKey(signerKeys, item.authAddress);
+    if (key?.signingFlow === SIGNING_FLOW_COSIGNED2 && cosignedPositionNeedsCosignedFlow(key, item.transaction)) {
+      senders.add(item.transaction.sender.toString());
+    }
+  }
+  return senders;
 }
 
 /**
@@ -602,6 +622,7 @@ export async function signPreparedCosignedGroup(
   // One read of the signer's keys for the whole call, refreshed when the
   // signer's keyset revision has changed: the lookup the prepare helpers make.
   const signerKeys = await options.userClient.listKeysIfKeysetChanged({ signal: options.signal });
+  const cosignedSenders = cosignedFlowSenders(prepared, signerKeys);
   for (let index = 0; index < prepared.length; index++) {
     const item = prepared[index];
     if (preparedSignedTransaction(item, `prepared transaction ${index}: signedTransaction`)) {
@@ -625,8 +646,11 @@ export async function signPreparedCosignedGroup(
         `prepared transaction ${index}: ${item.authAddress} is not available for signing`,
       );
     }
-    if (key.signingFlow === SIGNING_FLOW_COSIGNED2 && cosignedPositionNeedsCosignedFlow(key, item.transaction)) {
-      const requiredResources = requireLogicSigResources(
+    if (key.signingFlow === SIGNING_FLOW_COSIGNED2 && cosignedSenders.has(item.transaction.sender.toString())) {
+      // The key must publish resources for the position's path; the signer
+      // plans the group, and the base component reports what it planned for
+      // the target.
+      requireLogicSigResources(
         selectedPreparedResources(key, item.transaction),
         `prepared transaction ${index}: host`,
       );
@@ -653,7 +677,6 @@ export async function signPreparedCosignedGroup(
         cosignerPublicKeyHex: boundedCosignerPublicKey(key),
         cosignerComponentKeyType: boundedCosignerComponentKeyType(key),
         cosignerRequiredOn: [...requiredOn],
-        logicSigResources: requiredResources,
         appCallInfo: item.appCallInfo,
       });
       continue;
@@ -1649,7 +1672,6 @@ export interface CosignedSignTarget {
   cosignerPublicKeyHex?: string;
   cosignerComponentKeyType?: string;
   cosignerRequiredOn: string[];
-  logicSigResources: LogicSigResourceUsage;
   appCallInfo?: AppCallInfo;
 }
 

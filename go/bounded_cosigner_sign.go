@@ -16,7 +16,9 @@ import (
 // cosignedPositionNeedsCosignedFlow reports whether a cosigned2 key's
 // transaction requires the cosigned2 component flow. Paths outside
 // host.cosigner.required_on (rekey-only spends and Corridor listed rekeys)
-// sign directly through /sign; missing required_on fails closed into cosigned2.
+// sign directly through /sign unless another transaction from the same sender
+// needs the flow (cosignedFlowSenders); missing required_on fails closed into
+// cosigned2.
 func cosignedPositionNeedsCosignedFlow(key *KeyInfo, txn *types.Transaction) bool {
 	if key.Host == nil || key.Host.Cosigner == nil || len(key.Host.Cosigner.RequiredOn) == 0 {
 		return true
@@ -25,6 +27,24 @@ func cosignedPositionNeedsCosignedFlow(key *KeyInfo, txn *types.Transaction) boo
 		return slices.Contains(key.Host.Cosigner.RequiredOn, ComponentPathSpend)
 	}
 	return slices.Contains(key.Host.Cosigner.RequiredOn, ComponentPathSpendingRekey)
+}
+
+// cosignedFlowSenders are the senders with a transaction that needs the
+// cosigned2 flow. Each of their transactions is a base target, a path without
+// a cosigner (a listed rekey) included: the sender's first transaction carries
+// the cosigner's one signature for them all, so the signer takes them only
+// together, where the cosigner judges each.
+func cosignedFlowSenders(prepared []PreparedTransaction, signerKeys []KeyInfo) map[types.Address]bool {
+	senders := make(map[types.Address]bool)
+	for _, item := range prepared {
+		if item.Transaction == nil {
+			continue
+		}
+		if key, ok := findSpendableKey(signerKeys, item.AuthAddress); ok && key.SigningFlow == SigningFlowCosigned2 && cosignedPositionNeedsCosignedFlow(&key, item.Transaction) {
+			senders[item.Transaction.Sender] = true
+		}
+	}
+	return senders
 }
 
 // signPreparedCosignedGroup is the cosigned2 choreography behind
@@ -52,6 +72,7 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 	if err != nil {
 		return nil, fmt.Errorf("resolve signer keys: %w", err)
 	}
+	cosignedSenders := cosignedFlowSenders(prepared, signerKeys)
 	for i, item := range prepared {
 		if len(item.SignedTransaction) != 0 {
 			return nil, fmt.Errorf("prepared transaction %d: passthrough entries are not supported in prepared cosigned groups", i)
@@ -74,7 +95,7 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 		appCallInfo[i] = item.AppCallInfo
 
 		switch {
-		case key.SigningFlow == SigningFlowCosigned2 && cosignedPositionNeedsCosignedFlow(key, item.Transaction):
+		case key.SigningFlow == SigningFlowCosigned2 && cosignedSenders[item.Transaction.Sender]:
 			// The key must publish resources for the position's path, and a
 			// rekey must be one it authorizes. The signer plans the group, and
 			// its base component reports what it planned for the target.

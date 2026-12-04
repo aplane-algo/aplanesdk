@@ -1474,3 +1474,145 @@ func TestVerifyAssembledGroupRejectsMismatches(t *testing.T) {
 func testComponentResources() *LogicSigResourceUsage {
 	return &LogicSigResourceUsage{ProgramBytes: 1_500, ArgumentBytes: 1_232, MaxOpcodeCost: 20_000}
 }
+
+// A Corridor-style account's spend and listed rekey in one group are both
+// base targets: the spend's cosigner signature reaches the account's whole
+// group, so the signer takes its transactions only together. The cosigner is
+// asked about the spend alone, and nothing goes to /sign.
+func TestSignPreparedCosignedGroupTargetsEveryTransactionOfACosignedSender(t *testing.T) {
+	corridor := sdkTestAddress(38)
+	receiver := sdkTestAddress(39)
+	listed := sdkTestAddress(40)
+	var componentTargets, cosignerTargets, assemblyTargets []int
+	var cosignedAssembly []int
+	userClient, userServer := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/status":
+			json.NewEncoder(w).Encode(StatusResponse{State: "unlocked", ApprovalWaitSeconds: 60})
+		case "/plan":
+			var req GroupSignRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatalf("decode plan: %v", err)
+			}
+			planned := make([]types.Transaction, len(req.Requests))
+			for i, item := range req.Requests {
+				raw, err := hex.DecodeString(item.TxnBytesHex)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if planned[i], err = decodeCanonicalTxn(raw); err != nil {
+					t.Fatal(err)
+				}
+			}
+			groupID, err := algocrypto.ComputeGroupID(planned)
+			if err != nil {
+				t.Fatal(err)
+			}
+			txns := make([]string, len(planned))
+			for i := range planned {
+				planned[i].Group = groupID
+				txns[i] = hex.EncodeToString(encodeTxn(planned[i]))
+			}
+			json.NewEncoder(w).Encode(PlanGroupResponse{Transactions: txns, Mutations: &MutationReport{
+				GroupIDChanged: true, OriginalCount: len(planned), FinalCount: len(planned),
+			}})
+		case "/sign/component":
+			var req ComponentRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatalf("decode base component: %v", err)
+			}
+			resp := ComponentResponse{RequestID: req.RequestID}
+			for _, target := range req.Targets {
+				componentTargets = append(componentTargets, target.TargetIndex)
+				path := ComponentPathSpend
+				if target.TargetIndex == 1 {
+					path = ComponentPathListedRekey
+				}
+				resp.Components = append(resp.Components, Component{
+					TargetIndex: target.TargetIndex, Kind: ComponentTargetKindBase, AuthAddress: corridor,
+					LsigResources:  testComponentResources(),
+					BaseSignatures: []string{"base-sig"}, AssemblyReceipt: "receipt",
+					SignatureScheme: "aplane.falcon1024.v1", Path: path,
+				})
+			}
+			json.NewEncoder(w).Encode(resp)
+		case "/sign/assemble":
+			var req AssemblyRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Fatalf("decode assemble: %v", err)
+			}
+			for _, target := range req.Targets {
+				assemblyTargets = append(assemblyTargets, target.TargetIndex)
+				if target.CosignerSignature != "" {
+					cosignedAssembly = append(cosignedAssembly, target.TargetIndex)
+				}
+			}
+			json.NewEncoder(w).Encode(AssemblyResponse{RequestID: req.RequestID, SignedGroup: signedGroupFor(t, req.GroupBytesHex)})
+		default:
+			t.Fatalf("unexpected user path %s", r.URL.Path)
+		}
+	})
+	defer userServer.Close()
+	cosignerClient, cosignerServer := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		var req ComponentRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode cosigner component: %v", err)
+		}
+		resp := ComponentResponse{RequestID: req.RequestID}
+		for _, target := range req.Targets {
+			cosignerTargets = append(cosignerTargets, target.TargetIndex)
+			resp.Components = append(resp.Components, Component{
+				Kind: ComponentTargetKindCosigner, TargetIndex: target.TargetIndex, Signature: "cosigner-sig", SignatureScheme: KeyTypeWitnessFalcon1024,
+			})
+		}
+		json.NewEncoder(w).Encode(resp)
+	})
+	defer cosignerServer.Close()
+
+	var genesisHash types.Digest
+	sp := types.SuggestedParams{
+		Fee: types.MicroAlgos(1000), FirstRoundValid: 1, LastRoundValid: 100,
+		GenesisID: "testnet-v1.0", GenesisHash: genesisHash[:], FlatFee: true,
+	}
+	spend, err := transaction.MakePaymentTxn(corridor, receiver, 1000, nil, "", sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rekey, err := transaction.MakePaymentTxn(corridor, corridor, 0, nil, "", sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rekey.RekeyTo, err = types.DecodeAddress(listed); err != nil {
+		t.Fatal(err)
+	}
+	key := &KeyInfo{
+		Address: corridor, KeyType: "aplane.falcon1024.v1", AuthorizationKind: AuthorizationKindLogicSig, SigningFlow: SigningFlowCosigned2,
+		CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
+		LogicSigResources: &LogicSigResourceProfile{
+			Spend:       &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 3358, MaxOpcodeCost: 20000},
+			ListedRekey: &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 1583, MaxOpcodeCost: 20000},
+		},
+		Host: &HostInfo{
+			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "refused",
+			RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
+			Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpend}},
+		},
+	}
+	result, err := signCosignedWithHeldKeys(PreparedCosignedGroupOptions{
+		UserClient: userClient, CosignerClient: cosignerClient, CosignerComponentKey: "COSIGNER_COMPONENT",
+		PreparedGroup: NewPreparedGroup(
+			held(PreparedTransaction{Transaction: &spend, AuthAddress: corridor}, key),
+			PreparedTransaction{Transaction: &rekey, AuthAddress: corridor},
+		),
+	})
+	if err != nil {
+		t.Fatalf("SignPreparedCosignedGroup() error = %v", err)
+	}
+	if len(result.SignedGroup) != 2 || result.PrimarySignResponse != nil {
+		t.Fatalf("result = %+v, want two signed transactions and nothing through /sign", result)
+	}
+	if !slices.Equal(componentTargets, []int{0, 1}) || !slices.Equal(cosignerTargets, []int{0}) ||
+		!slices.Equal(assemblyTargets, []int{0, 1}) || !slices.Equal(cosignedAssembly, []int{0}) {
+		t.Fatalf("component=%v cosigner=%v assemble=%v cosigned=%v", componentTargets, cosignerTargets, assemblyTargets, cosignedAssembly)
+	}
+}
