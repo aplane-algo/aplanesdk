@@ -4,5 +4,8 @@
   "parameters": {
     "beneficiary": "BENEFICIARYADDR000000000000000000000000000000000000000000",
     "unlock_round": "123456"
-  }
+  },
+  "warnings": [
+    "example.generic-policy.v1 is deprecated."
+  ]
 }

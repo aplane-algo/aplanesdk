@@ -840,9 +840,14 @@ host. Each account names its own in `KeyInfo.cosigner_component_key_type`.
 ```python
 result = client.generate_key("ed25519")
 print(result.address)
+for warning in result.warnings:
+    print("warning:", warning)
 ```
 
 This is an authenticated admin operation and requires an unlocked signer.
+`result.warnings` is the signer's advice about the account it created, such as
+a deprecated key type or spends with no bounds or cosigner. The account exists
+either way.
 
 Key types with creation parameters take a string map:
 

@@ -4153,6 +4153,7 @@ export class SignerClient {
       keyType: data.key_type,
       isWitnessKey: data.is_witness_key,
       parameters: data.parameters,
+      warnings: data.warnings,
     };
   }
 

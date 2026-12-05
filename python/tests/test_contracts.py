@@ -495,6 +495,7 @@ def test_generate_key_maps_admin_generate_response():
     assert generated.key_type == "example.generic-policy.v1"
     assert generated.parameters is not None
     assert generated.parameters["unlock_round"] == "123456"
+    assert generated.warnings == ["example.generic-policy.v1 is deprecated."]
 
 
 def test_generate_key_maps_component_response():
@@ -509,6 +510,7 @@ def test_generate_key_maps_component_response():
     assert set(generated.public_key_hex) == {"0"}
     assert generated.key_type == "aplane.witness-falcon1024.v1"
     assert generated.is_witness_key is True
+    assert generated.warnings == []
 
 
 def test_rotating_dtos_round_trip_fixtures():

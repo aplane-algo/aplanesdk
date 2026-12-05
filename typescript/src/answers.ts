@@ -240,6 +240,7 @@ export const GENERATE_ANSWER: AnswerShape = {
     key_type: "string",
     is_witness_key: "bool",
     parameters: { map: "string" },
+    warnings: { list: "string" },
   },
 };
 

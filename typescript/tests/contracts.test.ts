@@ -506,6 +506,7 @@ describe("signer API contract fixtures", () => {
     assert.equal(generated.address, "GENERATEDADDR0000000000000000000000000000000000000000000");
     assert.equal(generated.keyType, "example.generic-policy.v1");
     assert.equal(generated.parameters?.unlock_round, "123456");
+    assert.deepEqual(generated.warnings, ["example.generic-policy.v1 is deprecated."]);
   });
 
   it("maps /admin/generate component response fields", async () => {
@@ -523,6 +524,7 @@ describe("signer API contract fixtures", () => {
     assert.match(generated.publicKeyHex, /^0+$/);
     assert.equal(generated.keyType, "aplane.witness-falcon1024.v1");
     assert.equal(generated.isWitnessKey, true);
+    assert.equal(generated.warnings, undefined);
   });
 
   it("round-trips cosigner component and assembly fixture DTOs", () => {
