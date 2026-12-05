@@ -618,6 +618,12 @@ export interface GenerateResult {
   isWitnessKey?: boolean;
   /** Creation parameters used */
   parameters?: Record<string, string>;
+  /**
+   * The signer's advice about the account it created, such as a deprecated
+   * key type or spends with no bounds or cosigner. The account exists either
+   * way.
+   */
+  warnings?: string[];
 }
 
 /**

@@ -862,6 +862,10 @@ type GenerateResult struct {
 	KeyType      string            `json:"key_type,omitempty"`
 	IsWitnessKey bool              `json:"is_witness_key,omitempty"`
 	Parameters   map[string]string `json:"parameters,omitempty"`
+	// Warnings are the signer's advice about the account it created, such
+	// as a deprecated key type or spends with no bounds or cosigner. The
+	// account exists either way.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // generateRequest is the request payload for key generation.

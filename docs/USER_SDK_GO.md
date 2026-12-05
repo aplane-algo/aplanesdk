@@ -780,11 +780,18 @@ if err != nil {
 	return err
 }
 fmt.Println(generated.Address, generated.KeyType)
+for _, warning := range generated.Warnings {
+	fmt.Println("warning:", warning)
+}
 
 if err := client.DeleteKey(generated.Address); err != nil {
 	return err
 }
 ```
+
+`Warnings` is the signer's advice about the account it created, such as a
+deprecated key type or spends with no bounds or cosigner. The account exists
+either way.
 
 ### Sign One Transaction
 

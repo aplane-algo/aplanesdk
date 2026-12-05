@@ -824,9 +824,16 @@ This is the easiest way to discover:
 ```ts
 const generated = await client.generateKey("ed25519");
 console.log(generated.address, generated.keyType);
+for (const warning of generated.warnings ?? []) {
+  console.log("warning:", warning);
+}
 
 await client.deleteKey(generated.address);
 ```
+
+`warnings` is the signer's advice about the account it created, such as a
+deprecated key type or spends with no bounds or cosigner. The account exists
+either way.
 
 ### Sign One Transaction
 

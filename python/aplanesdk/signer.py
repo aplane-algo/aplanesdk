@@ -1224,6 +1224,7 @@ _GENERATE_RESULT_SHAPE: Dict[str, Any] = {
     "key_type": "str",
     "is_witness_key": "bool",
     "parameters": "str_map",
+    "warnings": "strs",
 }
 _CANCEL_SIGN_RESPONSE_SHAPE: Dict[str, Any] = {
     "state": "str",
@@ -2130,6 +2131,10 @@ class GenerateResult:
     public_key_hex: str = ""
     is_witness_key: bool = False
     parameters: Optional[Dict[str, str]] = None
+    # The signer's advice about the account it created, such as a deprecated
+    # key type or spends with no bounds or cosigner. The account exists
+    # either way.
+    warnings: List[str] = field(default_factory=list)
 
 
 _NETWORK_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -6701,6 +6706,7 @@ class SignerClient:
             public_key_hex=data["public_key_hex"],
             is_witness_key=data["is_witness_key"],
             parameters=data["parameters"] or None,
+            warnings=list(data["warnings"]),
         )
 
     def delete_key(self, address: str) -> None:
