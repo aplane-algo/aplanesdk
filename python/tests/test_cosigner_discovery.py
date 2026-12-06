@@ -935,7 +935,7 @@ class TestCosignedOrder:
     resolved in (key type, public key) order, and asked in the order of
     their first target position."""
 
-    def _run(self, resolver):
+    def _run(self, resolver, same_sender=False):
         from unittest.mock import MagicMock
 
         from algosdk import transaction
@@ -950,7 +950,8 @@ class TestCosignedOrder:
         from tests.test_send import _signed_group_for
 
         first = fake_signer.test_address(61)
-        second = fake_signer.test_address(62)
+        # With one sender, the key listed first, "bbbb", is the account's.
+        second = first if same_sender else fake_signer.test_address(62)
         params = transaction.SuggestedParams(
             1000, 1, 100, "A" * 43 + "=", "testnet-v1.0", flat_fee=True
         )
@@ -1039,6 +1040,24 @@ class TestCosignedOrder:
         )
         assert resolved == ["aaaa", "bbbb"]
         assert asked == ["b", "a"]
+
+    def test_one_request_per_witness_key_whatever_the_resolver_returns(self):
+        """The cosigner node refuses a request that leaves out an account's
+        first transaction in the group, so an account's targets travel
+        together even when the resolver returns a new client each time."""
+        answers = []
+
+        def fresh(target, clients):
+            client = SignerClient("http://b:9")
+            client.request_components = clients["bbbb"].request_components
+            answers.append(client.request_components)
+            return client, "KEY"
+
+        _, resolved, asked = self._run(fresh, same_sender=True)
+        assert resolved == ["bbbb", "bbbb"]
+        assert asked == ["b"]
+        request = answers[0].call_args.args[0]
+        assert [target["target_index"] for target in request.targets] == [0, 1]
 
     def test_a_resolver_that_returns_no_client(self):
         with pytest.raises(SignerError) as excinfo:

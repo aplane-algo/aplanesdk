@@ -399,3 +399,55 @@ func TestCosignedResolvesInKeyOrderAndRequestsInPositionOrder(t *testing.T) {
 		})
 	}
 }
+
+// freshClientResolver answers every call with a new client for one server,
+// as a resolver that dials per target would, under one component key.
+type freshClientResolver struct{ url string }
+
+func (r freshClientResolver) ResolveCosigner(context.Context, string, string) (*SignerClient, string, error) {
+	return &SignerClient{baseURL: r.url, client: http.DefaultClient}, "COMPONENT", nil
+}
+
+// The cosigner targets go out one request per witness key the accounts name,
+// whatever client and component key the resolver returns for each: the
+// cosigner node refuses a request that leaves out an account's first
+// transaction in the group, so an account's targets travel together.
+func TestCosignerRequestsGoOutOnePerWitnessKey(t *testing.T) {
+	var requests []string
+	_, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		var req ComponentRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode cosigner component: %v", err)
+		}
+		resp := ComponentResponse{RequestID: req.RequestID}
+		indices := make([]string, 0, len(req.Targets))
+		for _, target := range req.Targets {
+			indices = append(indices, fmt.Sprint(target.TargetIndex))
+			resp.Components = append(resp.Components, Component{
+				Kind: ComponentTargetKindCosigner, TargetIndex: target.TargetIndex, Signature: "cosigner-sig", SignatureScheme: KeyTypeWitnessFalcon1024,
+			})
+		}
+		requests = append(requests, strings.Join(indices, ","))
+		json.NewEncoder(w).Encode(resp)
+	})
+	defer server.Close()
+
+	group := make([]string, 3)
+	for i := range group {
+		group[i] = hex.EncodeToString(encodeTxn(verifyTestPayment(t, byte(80+i), 90, uint64(i+1))))
+	}
+	targets := []cosignedSignTarget{
+		{TargetIndex: 0, CosignerPublicKeyHex: "aa", CosignerComponentKeyType: KeyTypeWitnessFalcon1024},
+		{TargetIndex: 1, CosignerPublicKeyHex: "bb", CosignerComponentKeyType: KeyTypeWitnessFalcon1024},
+		{TargetIndex: 2, CosignerPublicKeyHex: "AA", CosignerComponentKeyType: KeyTypeWitnessFalcon1024},
+	}
+	signatures, err := requestCosignerComponentSignatures(context.Background(), cosignerRequestOptions{
+		Resolver: freshClientResolver{url: server.URL}, GroupBytesHex: group,
+	}, targets, &CosignedSignResult{})
+	if err != nil {
+		t.Fatalf("requestCosignerComponentSignatures() error = %v", err)
+	}
+	if got := strings.Join(requests, " "); got != "0,2 1" || len(signatures) != 3 {
+		t.Fatalf("requests = %q, %d signatures; want one request per witness key, in group order", got, len(signatures))
+	}
+}

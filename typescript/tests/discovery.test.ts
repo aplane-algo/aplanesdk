@@ -937,6 +937,27 @@ describe("the cosigned sequence's cosigner resolution", () => {
     await resolver.close();
   });
 
+  it("sends one cosigner request per witness key, whatever the resolver returns for each target", async () => {
+    const net = new Network();
+    const alpha = net.add("alpha", [witnessRecord(WITNESS_A), witnessRecord(WITNESS_B)]);
+    const other = fakeAddress(28);
+    const user = new CosignedUser([cosignedKey(account, WITNESS_A), cosignedKey(other, WITNESS_B.toUpperCase())]);
+    net.install(user.handle);
+    // The cosigner node refuses a request that leaves out an account's first
+    // transaction in the group, so an account's targets travel together even
+    // when the resolver returns a new client, and one component key, each time.
+    await new SignerClient(SIGNER).sendPrepared(
+      new FakeAlgod() as any,
+      group(cosignedPayment(account), cosignedPayment(other), cosignedPayment(account), cosignedPayment(other)),
+      { cosignerResolver: async () => ({ client: new SignerClient("http://alpha.test"), componentKey: id(WITNESS_A) }) },
+    );
+    assert.deepEqual(
+      alpha.componentRequests.map((request: any) => request.targets.map((item: any) => item.target_index)),
+      [[0, 2], [1, 3]],
+      "the cosigner requests' targets",
+    );
+  });
+
   it("passes a resolver's own error on as it is", async () => {
     const net = new Network();
     const user = new CosignedUser([cosignedKey(account, WITNESS_A)]);
