@@ -9689,14 +9689,23 @@ def sign_prepared_cosigned_group(
         ]
     ):
         cosigners[late["target_index"]] = resolve_cosigner(late)
+    # One request per witness key the accounts name (key type and lowercase
+    # public key), sent to the cosigner resolved for its first target, whatever
+    # the resolver returns for the others: the cosigner node refuses a request
+    # that leaves out an account's first transaction in the group, so an
+    # account's targets must travel together, and a resolver may return a new
+    # client per call.
     cosigner_groups: Dict[tuple, Dict[str, Any]] = {}
     for target in targets:
         if not component_needs_cosigner_for(components[target["target_index"]], target["cosigner_required_on"]):
             continue
         client, component_key = cosigners[target["target_index"]]
-        group_key = (id(client), component_key)
+        witness = (
+            str(target.get("cosigner_component_key_type") or ""),
+            str(target.get("cosigner_public_key_hex") or "").lower(),
+        )
         cosigner_groups.setdefault(
-            group_key,
+            witness,
             {
                 "client": client,
                 "component_key": component_key,

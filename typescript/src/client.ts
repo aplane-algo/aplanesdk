@@ -818,16 +818,20 @@ export async function signPreparedCosignedGroup(
     if (cosigners.has(target.targetIndex)) continue;
     cosigners.set(target.targetIndex, await resolveCosignerForTarget(target, options));
   }
-  // The requests go out in the order of their first target position.
-  const cosignerGroups: Array<{ client: SignerClient; componentKey: string; indices: number[] }> = [];
+  // One request per witness key the accounts name (key type and lowercase
+  // public key), sent to the cosigner resolved for its first target, whatever
+  // the resolver returns for the others: the cosigner node refuses a request
+  // that leaves out an account's first transaction in the group, so an
+  // account's targets must travel together, and a resolver may return a new
+  // client per call. The requests go out in the order of their first target
+  // position.
+  const cosignerGroups: Array<{ witness: string; client: SignerClient; componentKey: string; indices: number[] }> = [];
   for (const target of needsCosigner) {
     const resolved = cosigners.get(target.targetIndex) as CosignedCosignerResolution;
-    let group = cosignerGroups.find(
-      (candidate) => candidate.client === resolved.client &&
-        candidate.componentKey === (resolved.componentKey || ""),
-    );
+    const witness = `${target.cosignerComponentKeyType ?? ""}/${(target.cosignerPublicKeyHex ?? "").toLowerCase()}`;
+    let group = cosignerGroups.find((candidate) => candidate.witness === witness);
     if (!group) {
-      group = { client: resolved.client, componentKey: resolved.componentKey || "", indices: [] };
+      group = { witness, client: resolved.client, componentKey: resolved.componentKey || "", indices: [] };
       cosignerGroups.push(group);
     }
     group.indices.push(target.targetIndex);

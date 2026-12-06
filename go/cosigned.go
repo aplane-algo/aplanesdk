@@ -135,9 +135,19 @@ type cosignedComponentSignature struct {
 	requestID string
 }
 
-type cosignerSignGroupKey struct {
-	client       *SignerClient
-	componentKey string
+// cosignerWitness is the witness key a target's account names for its
+// cosigner: the key type and the public key in lowercase hex.
+type cosignerWitness struct {
+	keyType      string
+	publicKeyHex string
+}
+
+// cosignerRequest is one cosigner component request: every target whose
+// account names one witness key, sent to the cosigner resolved for the first
+// of them.
+type cosignerRequest struct {
+	cosigner resolvedCosigner
+	indices  []int
 }
 
 // verifyAssembledGroup cross-checks the assembler's signed group against the
@@ -265,7 +275,11 @@ func signCosignedDummies(firstOriginal types.Transaction, groupID types.Digest, 
 }
 
 func requestCosignerComponentSignatures(ctx context.Context, opts cosignerRequestOptions, targets []cosignedSignTarget, result *CosignedSignResult) (map[int]cosignedComponentSignature, error) {
-	groups := make(map[cosignerSignGroupKey][]int)
+	// One request per witness key the accounts name, whatever the resolver
+	// returns for each target: the cosigner node refuses a request that leaves
+	// out an account's first transaction in the group, so an account's targets
+	// must travel together, and a resolver may return a new client per call.
+	requests := make(map[cosignerWitness]*cosignerRequest)
 	schemes := make(map[int]string, len(targets))
 	for _, target := range inResolveOrder(targets) {
 		schemes[target.TargetIndex] = target.CosignerComponentKeyType
@@ -278,15 +292,18 @@ func requestCosignerComponentSignatures(ctx context.Context, opts cosignerReques
 				return nil, err
 			}
 		}
-		key := cosignerSignGroupKey(cosigner)
-		groups[key] = append(groups[key], target.TargetIndex)
+		witness := cosignerWitness{keyType: target.CosignerComponentKeyType, publicKeyHex: strings.ToLower(target.CosignerPublicKeyHex)}
+		request, ok := requests[witness]
+		if !ok {
+			request = &cosignerRequest{cosigner: cosigner}
+			requests[witness] = request
+		}
+		request.indices = append(request.indices, target.TargetIndex)
 	}
 
 	signatures := make(map[int]cosignedComponentSignature)
-	for _, group := range sortedCosignerGroups(groups) {
-		indices := groups[group]
-		sort.Ints(indices)
-		resp, err := group.client.RequestComponentsWithContext(ctx, componentRequestForIndices(opts.GroupBytesHex, indices, opts.DummyPositions, group.componentKey, opts.AppCallInfo))
+	for _, request := range sortedCosignerRequests(requests) {
+		resp, err := request.cosigner.client.RequestComponentsWithContext(ctx, componentRequestForIndices(opts.GroupBytesHex, request.indices, opts.DummyPositions, request.cosigner.componentKey, opts.AppCallInfo))
 		if err != nil {
 			return nil, err
 		}
@@ -337,20 +354,16 @@ func contiguousIndices(start, end int) []int {
 	return indices
 }
 
-// sortedCosignerGroups orders the cosigner requests by their first target,
-// so the cosigners are asked in group order.
-func sortedCosignerGroups(groups map[cosignerSignGroupKey][]int) []cosignerSignGroupKey {
-	keys := make([]cosignerSignGroupKey, 0, len(groups))
-	first := make(map[cosignerSignGroupKey]int, len(groups))
-	for key, indices := range groups {
-		keys = append(keys, key)
-		first[key] = indices[0]
-		for _, index := range indices {
-			first[key] = min(first[key], index)
-		}
+// sortedCosignerRequests sorts each request's targets and orders the requests
+// by their first target, so the cosigners are asked in group order.
+func sortedCosignerRequests(requests map[cosignerWitness]*cosignerRequest) []*cosignerRequest {
+	ordered := make([]*cosignerRequest, 0, len(requests))
+	for _, request := range requests {
+		sort.Ints(request.indices)
+		ordered = append(ordered, request)
 	}
-	sort.Slice(keys, func(i, j int) bool { return first[keys[i]] < first[keys[j]] })
-	return keys
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].indices[0] < ordered[j].indices[0] })
+	return ordered
 }
 
 // cosignerResolverFor is the resolver a cosigned sign uses: the caller's
