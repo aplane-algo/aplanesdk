@@ -1011,7 +1011,7 @@ func TestListKeyTypes_Success(t *testing.T) {
 		t.Fatalf("expected 2 key types, got %d", len(kts))
 	}
 	if kts[0].KeyType != "native.ed25519" {
-		t.Fatalf("expected ed25519, got %s", kts[0].KeyType)
+		t.Fatalf("expected native.ed25519, got %s", kts[0].KeyType)
 	}
 	if kts[1].AuthorizationKind != "logic_sig" {
 		t.Fatalf("falcon authorization kind = %q, want logic_sig", kts[1].AuthorizationKind)
@@ -1103,7 +1103,7 @@ func TestGenerateKey_Success(t *testing.T) {
 		var req generateRequest
 		json.NewDecoder(r.Body).Decode(&req)
 		if req.KeyType != "native.ed25519" {
-			t.Fatalf("expected key_type ed25519, got %s", req.KeyType)
+			t.Fatalf("expected key_type native.ed25519, got %s", req.KeyType)
 		}
 		json.NewEncoder(w).Encode(GenerateResult{Address: "NEWADDR", KeyType: "native.ed25519"})
 	})

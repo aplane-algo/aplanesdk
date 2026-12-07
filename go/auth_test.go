@@ -43,7 +43,7 @@ func TestResolveAuthAddressSelfSigning(t *testing.T) {
 		t.Fatalf("resolved auth mismatch: %#v", resolved)
 	}
 	if resolved.KeyInfo.KeyType != "native.ed25519" {
-		t.Fatalf("key type = %q, want ed25519", resolved.KeyInfo.KeyType)
+		t.Fatalf("key type = %q, want native.ed25519", resolved.KeyInfo.KeyType)
 	}
 }
 
