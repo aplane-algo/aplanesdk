@@ -721,7 +721,7 @@ func TestSignPreparedCosignedGroupSendsAHeldPrimaryAsTheSignersOwn(t *testing.T)
 					held(PreparedTransaction{
 						Transaction: &nativeTxn, AuthAddress: nativePQ,
 					}, &KeyInfo{
-						Address: nativePQ, KeyType: "falcon1024",
+						Address: nativePQ, KeyType: "native.falcon1024",
 						AuthorizationKind: AuthorizationKindNativePQ,
 					}),
 				),
@@ -1392,7 +1392,7 @@ func TestSignPreparedCosignedGroupMixedPaths(t *testing.T) {
 					held(PreparedTransaction{Transaction: &spendBTxn, AuthAddress: spendB}, cosignedKey(spendB)),
 					held(PreparedTransaction{
 						Transaction: &primaryTxn, AuthAddress: primary, AppCallInfo: appInfo[3],
-					}, &KeyInfo{Address: primary, KeyType: "ed25519", AuthorizationKind: AuthorizationKindEd25519}),
+					}, &KeyInfo{Address: primary, KeyType: "native.ed25519", AuthorizationKind: AuthorizationKindEd25519}),
 				),
 			})
 			if wrongScheme {

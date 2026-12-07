@@ -1,9 +1,9 @@
 {
   "key_types": [
     {
-      "key_type": "ed25519",
-      "family": "ed25519",
-      "display_name": "Ed25519",
+      "key_type": "native.ed25519",
+      "family": "native.ed25519",
+      "display_name": "Native Ed25519",
       "description": "Native Algorand signing key",
       "authorization_kind": "ed25519",
       "mnemonic_word_count": 25,
@@ -14,9 +14,9 @@
       "runtime_args": []
     },
     {
-      "key_type": "falcon1024",
-      "family": "falcon1024",
-      "display_name": "falcon1024",
+      "key_type": "native.falcon1024",
+      "family": "native.falcon1024",
+      "display_name": "Native Falcon-1024",
       "description": "Native Algorand Falcon-1024 signing key",
       "authorization_kind": "native_pq",
       "mnemonic_word_count": 25,

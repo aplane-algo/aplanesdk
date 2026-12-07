@@ -57,7 +57,7 @@ func TestGenerateKey_ForbiddenCodeIsNotLocked(t *testing.T) {
 	})
 	defer server.Close()
 
-	_, err := client.GenerateKey("ed25519", nil)
+	_, err := client.GenerateKey("native.ed25519", nil)
 	if err == ErrSignerLocked {
 		t.Fatal("403 with forbidden code misclassified as locked")
 	}
@@ -222,7 +222,7 @@ func TestForbiddenWithoutCodeIsGenericAPIError(t *testing.T) {
 		t.Run("generate/"+body, func(t *testing.T) {
 			client, server := newTestClient(handler)
 			defer server.Close()
-			_, err := client.GenerateKey("ed25519", nil)
+			_, err := client.GenerateKey("native.ed25519", nil)
 			requireUncodedAPIError(t, err, http.StatusForbidden)
 		})
 		t.Run("sign/"+body, func(t *testing.T) {

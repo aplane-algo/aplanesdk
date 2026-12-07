@@ -106,7 +106,7 @@ class HTTPFake:
 
 def key(address: str, signing_flow: str = "", **fields: Any) -> Dict[str, Any]:
     """A /keys entry."""
-    entry: Dict[str, Any] = {"address": address, "key_type": "ed25519"}
+    entry: Dict[str, Any] = {"address": address, "key_type": "native.ed25519"}
     if signing_flow:
         entry["signing_flow"] = signing_flow
     entry.update(fields)

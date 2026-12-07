@@ -294,7 +294,7 @@ class TestChoosing:
                     answer=reply(401, {"error": "signer is locked", "code": "locked"})
                 ),
                 "spelled": Endpoint(
-                    [{"address": _respelled(fake_signer.test_address(7)), "key_type": "ed25519"}]
+                    [{"address": _respelled(fake_signer.test_address(7)), "key_type": "native.ed25519"}]
                 ),
                 "lockedfive": Endpoint(
                     answer=reply(503, {"error": "signer is locked", "code": "locked"})

@@ -822,7 +822,7 @@ This is the easiest way to discover:
 ### Generate And Delete A Key
 
 ```ts
-const generated = await client.generateKey("ed25519");
+const generated = await client.generateKey("native.ed25519");
 console.log(generated.address, generated.keyType);
 for (const warning of generated.warnings ?? []) {
   console.log("warning:", warning);

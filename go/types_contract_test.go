@@ -425,7 +425,7 @@ func TestGoSDKContractKeyTypeMetadata(t *testing.T) {
 	if !resp.KeyTypes[0].MnemonicImport || resp.KeyTypes[0].AuthorizationKind != AuthorizationKindEd25519 {
 		t.Fatal("ed25519 fixture should allow mnemonic import")
 	}
-	if resp.KeyTypes[1].KeyType != "falcon1024" || resp.KeyTypes[1].AuthorizationKind != AuthorizationKindNativePQ {
+	if resp.KeyTypes[1].KeyType != "native.falcon1024" || resp.KeyTypes[1].AuthorizationKind != AuthorizationKindNativePQ {
 		t.Fatalf("native Falcon key type metadata = %#v", resp.KeyTypes[1])
 	}
 	generic := resp.KeyTypes[2]

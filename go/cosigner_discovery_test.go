@@ -174,7 +174,7 @@ var (
 func TestEndpointCosignerResolverUsesTheOneEndpointThatListsTheKey(t *testing.T) {
 	f := newFakeCosigners(t)
 	f.keys["alpha"] = []KeyInfo{
-		{Address: fakeAccount(1), KeyType: "ed25519"},
+		{Address: fakeAccount(1), KeyType: "native.ed25519"},
 		witnessRecord(KeyTypeWitnessFalcon1024, witnessOne),
 	}
 	f.keys["beta"] = []KeyInfo{witnessRecord(KeyTypeWitnessFalcon1024, witnessTwo)}
@@ -306,7 +306,7 @@ func TestEndpointCosignerResolverNonCanonicalAddressIsInvalidMetadata(t *testing
 	if _, ok := alternateAddressSpelling(respelled); !ok {
 		t.Skip("no alternate spelling of this address")
 	}
-	f.keys["only"] = []KeyInfo{{Address: respelled, KeyType: "ed25519"}}
+	f.keys["only"] = []KeyInfo{{Address: respelled, KeyType: "native.ed25519"}}
 	r := f.resolver("only")
 	defer r.Close()
 	_, _, err := r.ResolveCosigner(context.Background(), hex.EncodeToString(witnessOne), KeyTypeWitnessFalcon1024)
@@ -320,7 +320,7 @@ func TestEndpointCosignerResolverNonCanonicalAddressIsInvalidMetadata(t *testing
 func TestEndpointCosignerResolverChecksOnlyWitnessRecords(t *testing.T) {
 	f := newFakeCosigners(t)
 	f.keys["only"] = []KeyInfo{
-		{Address: "anything", PublicKeyHex: "not hex", KeyType: "ed25519"},
+		{Address: "anything", PublicKeyHex: "not hex", KeyType: "native.ed25519"},
 		{Address: "anything", PublicKeyHex: "not hex", IsWitnessKey: true},
 		witnessRecord(KeyTypeWitnessFalcon1024, witnessOne),
 	}

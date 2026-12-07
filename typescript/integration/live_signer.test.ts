@@ -73,7 +73,7 @@ test(
   "integration: live signer Ed25519 workflow",
   { skip: integrationEnabled() ? false : "set APLANE_SDK_INTEGRATION=1" },
   async () => {
-    const keyType = "ed25519";
+    const keyType = "native.ed25519";
     const client = await liveSignerClient();
     let address = "";
     let cleanup = false;
@@ -124,7 +124,7 @@ test(
   "integration: live signer native Falcon signing",
   { skip: integrationEnabled() ? false : "set APLANE_SDK_INTEGRATION=1" },
   async () => {
-    const keyType = "falcon1024";
+    const keyType = "native.falcon1024";
     const client = await liveSignerClient();
     let address = "";
     let cleanup = false;
@@ -240,7 +240,7 @@ test(
 
     try {
       const before = await client.getStatus();
-      address = (await client.generateKey("falcon1024", {})).address;
+      address = (await client.generateKey("native.falcon1024", {})).address;
       assert.ok(address);
       await waitForKeysetRevision(client, before.keysetRevision, "native Falcon generate");
       await fundFromLocalnetKmd(algodClient, address, 500_000);

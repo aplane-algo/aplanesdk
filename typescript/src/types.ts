@@ -186,7 +186,7 @@ export interface KeyInfo {
   address: string;
   /** Public key in hex format */
   publicKeyHex: string;
-  /** Key type (e.g., "ed25519", "aplane.falcon1024.v1", "aplane.htlc.v1") */
+  /** Key type (e.g., "native.ed25519", "aplane.falcon1024.v1", "aplane.htlc.v1") */
   keyType: string;
   /**
    * Account authorization envelope for this key instance. Absent when the
@@ -378,9 +378,9 @@ export interface CreationParam {
  * Information about an available key type.
  */
 export interface KeyTypeInfo {
-  /** Key type identifier (e.g., "ed25519", "aplane.falcon1024.v1") */
+  /** Key type identifier (e.g., "native.ed25519", "aplane.falcon1024.v1") */
   keyType: string;
-  /** Key family (e.g., "ed25519", "falcon") */
+  /** Key family (e.g., "native.ed25519", "falcon") */
   family: string;
   /** Human-readable display name */
   displayName?: string;

@@ -346,7 +346,7 @@ describe("SignerClient", () => {
           {
             address: "ADDR1",
             public_key_hex: "abc123",
-            key_type: "ed25519",
+            key_type: "native.ed25519",
             is_generic_lsig: false,
           },
           {
@@ -374,7 +374,7 @@ describe("SignerClient", () => {
 
       assert.equal(keys.length, 2);
       assert.equal(keys[0].address, "ADDR1");
-      assert.equal(keys[0].keyType, "ed25519");
+      assert.equal(keys[0].keyType, "native.ed25519");
       assert.equal(keys[1].address, "ADDR2");
       assert.equal(keys[1].logicSigResources?.spend?.programBytes, 1612);
       assert.equal(keys[1].templateProvenanceStatus, "unavailable");
@@ -387,10 +387,10 @@ describe("SignerClient", () => {
         ok: true,
         json: async () => ({
           keys: [
-            { address: "ADDR1", key_type: "ed25519", valid_rekey_target: true },
+            { address: "ADDR1", key_type: "native.ed25519", valid_rekey_target: true },
             { address: "ADDR2", key_type: "aplane.htlc.v1", valid_rekey_target: false },
-            { address: "ADDR3", key_type: "ed25519" },
-            { address: "ADDR4", key_type: "ed25519", valid_rekey_target: null },
+            { address: "ADDR3", key_type: "native.ed25519" },
+            { address: "ADDR4", key_type: "native.ed25519", valid_rekey_target: null },
           ],
         }),
       });
@@ -441,7 +441,7 @@ describe("SignerClient", () => {
 
     it("uses cache on subsequent calls", async () => {
       const mockKeys = {
-        keys: [{ address: "ADDR1", key_type: "ed25519" }],
+        keys: [{ address: "ADDR1", key_type: "native.ed25519" }],
       };
 
       mockFetch
@@ -477,7 +477,7 @@ describe("SignerClient", () => {
       status: 200,
       ok: true,
       json: async () => ({
-        keys: addresses.map((address) => ({ address, key_type: "ed25519" })),
+        keys: addresses.map((address) => ({ address, key_type: "native.ed25519" })),
       }),
     });
 
@@ -630,7 +630,7 @@ describe("SignerClient", () => {
       status: 200,
       ok: true,
       json: async () => ({
-        keys: [{ address, key_type: "ed25519" }],
+        keys: [{ address, key_type: "native.ed25519" }],
       }),
     });
 
@@ -938,7 +938,7 @@ describe("SignerClient", () => {
           ok: true,
           json: async () => ({
             keys: [
-              { address: sender, key_type: "ed25519" },
+              { address: sender, key_type: "native.ed25519" },
               { address: rekeyTo, key_type: "test.rotating", signing_flow: flow },
             ],
           }),
@@ -1444,8 +1444,8 @@ describe("SignerClient", () => {
       const mockKeyTypes = {
         key_types: [
           {
-            key_type: "ed25519",
-            family: "ed25519",
+            key_type: "native.ed25519",
+            family: "native.ed25519",
             display_name: "Ed25519",
             description: "Standard Ed25519 key",
             authorization_kind: "ed25519",
@@ -1480,8 +1480,8 @@ describe("SignerClient", () => {
       const types = await client.listKeyTypes();
 
       assert.equal(types.length, 2);
-      assert.equal(types[0].keyType, "ed25519");
-      assert.equal(types[0].family, "ed25519");
+      assert.equal(types[0].keyType, "native.ed25519");
+      assert.equal(types[0].family, "native.ed25519");
       assert.equal(types[0].authorizationKind, "ed25519");
       assert.equal(types[0].mnemonicImport, true);
       assert.equal(types[1].keyType, "aplane.falcon1024.v1");
@@ -1498,9 +1498,9 @@ describe("SignerClient", () => {
         ok: true,
         json: async () => ({
           key_types: [
-            { key_type: "ed25519", valid_rekey_target: true },
+            { key_type: "native.ed25519", valid_rekey_target: true },
             { key_type: "aplane.htlc.v1", valid_rekey_target: false },
-            { key_type: "falcon1024" },
+            { key_type: "native.falcon1024" },
             { key_type: "aplane.falcon1024.v1", valid_rekey_target: null },
           ],
         }),
@@ -1525,15 +1525,15 @@ describe("SignerClient", () => {
         ok: true,
         json: async () => ({
           address: "NEWADDR123",
-          key_type: "ed25519",
+          key_type: "native.ed25519",
         }),
       });
 
       const client = new SignerClient("http://localhost:11270");
-      const result = await client.generateKey("ed25519");
+      const result = await client.generateKey("native.ed25519");
 
       assert.equal(result.address, "NEWADDR123");
-      assert.equal(result.keyType, "ed25519");
+      assert.equal(result.keyType, "native.ed25519");
     });
 
     it("passes parameters to server", async () => {
@@ -1563,7 +1563,7 @@ describe("SignerClient", () => {
     it("throws on 401", async () => {
       mockFetch.mockResolvedValueOnce({ status: 401, ok: false });
       const client = new SignerClient("http://localhost:11270");
-      await assert.rejects(client.generateKey("ed25519"), AuthenticationError);
+      await assert.rejects(client.generateKey("native.ed25519"), AuthenticationError);
     });
 
     for (const [label, mock] of [
@@ -1577,7 +1577,7 @@ describe("SignerClient", () => {
       it(`treats 403 with ${label} as a generic error, not locked`, async () => {
         mockFetch.mockResolvedValueOnce(mock);
         const client = new SignerClient("http://localhost:11270");
-        await assert.rejects(client.generateKey("ed25519"), (error: unknown) => {
+        await assert.rejects(client.generateKey("native.ed25519"), (error: unknown) => {
           assert.ok(error instanceof SignerError);
           assert.ok(!(error instanceof SignerUnavailableError));
           assert.equal(error.code, "");
@@ -1593,7 +1593,7 @@ describe("SignerClient", () => {
         json: async () => ({ error: "signer is locked", code: "locked" }),
       });
       const client = new SignerClient("http://localhost:11270");
-      await assert.rejects(client.generateKey("ed25519"), (err: unknown) => {
+      await assert.rejects(client.generateKey("native.ed25519"), (err: unknown) => {
         assert.ok(err instanceof SignerUnavailableError);
         assert.equal(err.code, "locked");
         return true;
@@ -1610,7 +1610,7 @@ describe("SignerClient", () => {
         }),
       });
       const client = new SignerClient("http://localhost:11270");
-      await assert.rejects(client.generateKey("ed25519"), (err: unknown) => {
+      await assert.rejects(client.generateKey("native.ed25519"), (err: unknown) => {
         assert.ok(err instanceof SignerError);
         assert.ok(!(err instanceof SignerUnavailableError));
         assert.equal(err.code, "forbidden");
@@ -2448,7 +2448,7 @@ describe("SignerClient", () => {
               held({ transaction: txns[2], authAddress: spendB, }, cosignedKey(spendB)),
               held({
                 transaction: txns[3], authAddress: primary, appCallInfo: { mode: "primary" },
-              }, { address: primary, publicKeyHex: "", keyType: "ed25519", authorizationKind: "ed25519", isGenericLsig: false }),
+              }, { address: primary, publicKeyHex: "", keyType: "native.ed25519", authorizationKind: "ed25519", isGenericLsig: false }),
             ],
           },
         } as any);
@@ -2920,7 +2920,7 @@ describe("SignerClient", () => {
               }, {
                   address: account,
                   publicKeyHex: "",
-                  keyType: "falcon1024",
+                  keyType: "native.falcon1024",
                   isGenericLsig: false,
                 }),
             ],
@@ -3278,7 +3278,7 @@ describe("SignerClient", () => {
             }, {
                 address: nativePq,
                 publicKeyHex: "",
-                keyType: "falcon1024",
+                keyType: "native.falcon1024",
                 authorizationKind: "native_pq",
                 isGenericLsig: false,
               }),
@@ -4669,7 +4669,7 @@ describe("SignerClient", () => {
         '{"key_types":[{"creation_params":[{"min":0.5}]}]}', '{"key_types":[{"creation_params":[{"max":"5"}]}]}',
         '{"key_types":[{"creation_params":[{"max":1e400}]}]}', '{"key_types":[{"creation_params":[{"max":1e30}]}]}',
       ]],
-      ["/admin/generate", () => client().generateKey("ed25519"), [
+      ["/admin/generate", () => client().generateKey("native.ed25519"), [
         "", "null", '{"address":5}', '{"is_witness_key":"true"}',
       ]],
       ["DELETE /admin/keys", () => client().deleteKey(fakeAddress(9)), [
@@ -4730,11 +4730,11 @@ describe("SignerClient", () => {
     it("a 200 from /admin/generate or DELETE /admin/keys drops the key cache, whatever its body", async () => {
       // The signer may have created or deleted the key even when its answer
       // cannot be read or is refused, so the next listKeys() asks it again.
-      const keysAnswer = (address: string) => JSON.stringify({ keys: [{ address, key_type: "ed25519" }] });
+      const keysAnswer = (address: string) => JSON.stringify({ keys: [{ address, key_type: "native.ed25519" }] });
       const mutations: Array<[string, (signer: SignerClient) => Promise<unknown>, string]> = [
-        ["/admin/generate", (signer) => signer.generateKey("ed25519"), ""],
-        ["/admin/generate", (signer) => signer.generateKey("ed25519"), '{"address":5}'],
-        ["/admin/generate", (signer) => signer.generateKey("ed25519"), "{}"],
+        ["/admin/generate", (signer) => signer.generateKey("native.ed25519"), ""],
+        ["/admin/generate", (signer) => signer.generateKey("native.ed25519"), '{"address":5}'],
+        ["/admin/generate", (signer) => signer.generateKey("native.ed25519"), "{}"],
         ["DELETE /admin/keys", (signer) => signer.deleteKey(fakeAddress(9)), ""],
         ["DELETE /admin/keys", (signer) => signer.deleteKey(fakeAddress(9)), "[]"],
         ["DELETE /admin/keys", (signer) => signer.deleteKey(fakeAddress(9)), "null"],
@@ -4755,9 +4755,9 @@ describe("SignerClient", () => {
     });
 
     it("/admin/generate refuses an answer without an address", async () => {
-      for (const body of ["{}", '{"key_type":"ed25519"}', '{"address":null,"key_type":"ed25519"}']) {
+      for (const body of ["{}", '{"key_type":"native.ed25519"}', '{"address":null,"key_type":"native.ed25519"}']) {
         answerRaw(body);
-        await assert.rejects(client().generateKey("ed25519"), (error: unknown) => {
+        await assert.rejects(client().generateKey("native.ed25519"), (error: unknown) => {
           assert.ok(error instanceof SignerError, String(error));
           assert.equal((error as Error).message, "Key generation response missing address");
           return true;
@@ -4791,7 +4791,7 @@ describe("SignerClient", () => {
     describe("/keys addresses", () => {
       const real = fakeAccount(5);
       const keys = (...addresses: unknown[]) => JSON.stringify({
-        keys: addresses.map((address) => ({ address, key_type: "ed25519" })),
+        keys: addresses.map((address) => ({ address, key_type: "native.ed25519" })),
       });
       const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
       const last = BASE32.indexOf(real[real.length - 1]);

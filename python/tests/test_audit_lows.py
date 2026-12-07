@@ -57,7 +57,7 @@ def _status():
 
 
 def _keys(address):
-    return mock_response(200, {"keys": [{"address": address, "key_type": "ed25519"}]})
+    return mock_response(200, {"keys": [{"address": address, "key_type": "native.ed25519"}]})
 
 
 def _signer(client, address):
@@ -203,7 +203,7 @@ def _keys_for(*addresses):
     return mock_response(
         200,
         {
-            "keys": [{"address": address, "key_type": "ed25519"} for address in addresses],
+            "keys": [{"address": address, "key_type": "native.ed25519"} for address in addresses],
         },
     )
 
@@ -667,8 +667,8 @@ def test_cosigned_group_takes_the_spendable_key_from_the_signer():
                 "is_witness_key": True,
                 "signing_flow": "witness8",
             },
-            {"address": sender, "key_type": "ed25519", "signing_flow": "cosigner9"},
-            {"address": sender, "key_type": "ed25519", "signing_flow": "cosigner11"},
+            {"address": sender, "key_type": "native.ed25519", "signing_flow": "cosigner9"},
+            {"address": sender, "key_type": "native.ed25519", "signing_flow": "cosigner11"},
             {
                 "address": sender,
                 "key_type": "aplane.witness-falcon1024.v1",
@@ -700,7 +700,7 @@ def test_cosigned_group_takes_the_spendable_key_from_the_signer():
     # The operator changes the key: a new revision, and the next call reads
     # the new record.
     signer.revision = 2
-    signer.keys = [{"address": sender, "key_type": "ed25519", "signing_flow": "cosigner10"}]
+    signer.keys = [{"address": sender, "key_type": "native.ed25519", "signing_flow": "cosigner10"}]
     with pytest.raises(ValueError, match="signing flow 'cosigner10'"):
         attempt()
     assert signer.fetches == 2

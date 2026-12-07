@@ -4110,7 +4110,7 @@ export class SignerClient {
   /**
    * Generate a new key on the signer.
    *
-   * @param keyType - Type of key to generate (e.g., "ed25519", "aplane.falcon1024.v1")
+   * @param keyType - Type of key to generate (e.g., "native.ed25519", "aplane.falcon1024.v1")
    * @param parameters - Optional creation parameters (type-specific)
    * @returns GenerateResult with address, keyType, and parameters
    */

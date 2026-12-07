@@ -1060,7 +1060,7 @@ func TestPrepareHelpersBuildARotatingWindow(t *testing.T) {
 	ordinary := fakeAccount(43)
 	keys := []KeyInfo{
 		{Address: rotating, KeyType: "aplane.rotating-triple-wotsc.v1", SigningFlow: SigningFlowRotating1},
-		{Address: ordinary, KeyType: "ed25519"},
+		{Address: ordinary, KeyType: "native.ed25519"},
 	}
 	client, signerServer := newTestClient(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

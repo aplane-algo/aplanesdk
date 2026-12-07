@@ -6658,7 +6658,7 @@ class SignerClient:
         Generate a new key on the signer.
 
         Args:
-            key_type: Type of key to generate (e.g., "ed25519", "aplane.falcon1024.v1")
+            key_type: Type of key to generate (e.g., "native.ed25519", "aplane.falcon1024.v1")
             parameters: Optional creation parameters (type-specific)
 
         Returns:

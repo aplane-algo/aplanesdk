@@ -775,7 +775,7 @@ This is the easiest way to discover:
 ### Generate And Delete A Key
 
 ```go
-generated, err := client.GenerateKey("ed25519", nil)
+generated, err := client.GenerateKey("native.ed25519", nil)
 if err != nil {
 	return err
 }

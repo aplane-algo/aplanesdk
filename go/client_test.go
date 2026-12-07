@@ -747,7 +747,7 @@ func TestSignRequestsStatusFailureFallsBackToSign(t *testing.T) {
 func TestListKeys_Success(t *testing.T) {
 	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(keysResponse{
-			Keys: []KeyInfo{{Address: sdkTestAddress(0xA3), KeyType: "ed25519", PublicKeyHex: "abcd"}},
+			Keys: []KeyInfo{{Address: sdkTestAddress(0xA3), KeyType: "native.ed25519", PublicKeyHex: "abcd"}},
 		})
 	})
 	defer server.Close()
@@ -791,7 +791,7 @@ func TestListKeys_Locked(t *testing.T) {
 func TestGetKeyInfo_NotFound(t *testing.T) {
 	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(keysResponse{
-			Keys: []KeyInfo{{Address: sdkTestAddress(0xA3), KeyType: "ed25519", PublicKeyHex: "abcd"}},
+			Keys: []KeyInfo{{Address: sdkTestAddress(0xA3), KeyType: "native.ed25519", PublicKeyHex: "abcd"}},
 		})
 	})
 	defer server.Close()
@@ -808,7 +808,7 @@ func TestGetKeyInfo_NotFound(t *testing.T) {
 // The key inventory a send routes on is read by the rule the signing answers
 // are: a null body or trailing data is an error, not an empty key list.
 func TestListKeysRefusesNullAndTrailingData(t *testing.T) {
-	key := `{"address":"` + sdkTestAddress(0xA3) + `","key_type":"ed25519","public_key_hex":"abcd"}`
+	key := `{"address":"` + sdkTestAddress(0xA3) + `","key_type":"native.ed25519","public_key_hex":"abcd"}`
 	for name, body := range map[string]string{
 		"null":          "null",
 		"spaced null":   " null\n",
@@ -859,7 +859,7 @@ func TestListKeysRefusesAnAddressSpelledAnotherWay(t *testing.T) {
 		return func(w http.ResponseWriter, r *http.Request) {
 			keys := make([]KeyInfo, len(addresses))
 			for i, address := range addresses {
-				keys[i] = KeyInfo{Address: address, KeyType: "ed25519"}
+				keys[i] = KeyInfo{Address: address, KeyType: "native.ed25519"}
 			}
 			json.NewEncoder(w).Encode(KeysResponse{Keys: keys})
 		}
@@ -940,12 +940,12 @@ func TestSignerAnswersRefuseNullAndTrailingData(t *testing.T) {
 			_, err := c.GetStatusWithContext(context.Background())
 			return err
 		}},
-		{"/keytypes", `{"key_types":[{"key_type":"ed25519"}]}`, func(c *SignerClient) error {
+		{"/keytypes", `{"key_types":[{"key_type":"native.ed25519"}]}`, func(c *SignerClient) error {
 			_, err := c.ListKeyTypes()
 			return err
 		}},
 		{"/admin/generate", `{"address":"` + sdkTestAddress(0xA3) + `"}`, func(c *SignerClient) error {
-			_, err := c.GenerateKey("ed25519", nil)
+			_, err := c.GenerateKey("native.ed25519", nil)
 			return err
 		}},
 		{"/plan", string(plan), func(c *SignerClient) error {
@@ -996,7 +996,7 @@ func TestListKeyTypes_Success(t *testing.T) {
 	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(keyTypesResponse{
 			KeyTypes: []KeyTypeInfo{
-				{KeyType: "ed25519", DisplayName: "Ed25519", MnemonicWordCount: 25, MnemonicImport: true},
+				{KeyType: "native.ed25519", DisplayName: "Ed25519", MnemonicWordCount: 25, MnemonicImport: true},
 				{KeyType: "aplane.falcon1024.v1", DisplayName: "Falcon-1024", AuthorizationKind: "logic_sig", MnemonicImport: true},
 			},
 		})
@@ -1010,7 +1010,7 @@ func TestListKeyTypes_Success(t *testing.T) {
 	if len(kts) != 2 {
 		t.Fatalf("expected 2 key types, got %d", len(kts))
 	}
-	if kts[0].KeyType != "ed25519" {
+	if kts[0].KeyType != "native.ed25519" {
 		t.Fatalf("expected ed25519, got %s", kts[0].KeyType)
 	}
 	if kts[1].AuthorizationKind != "logic_sig" {
@@ -1037,7 +1037,7 @@ func TestValidRekeyTargetIsRead(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run("keys "+tc.name, func(t *testing.T) {
-			body := `{"keys":[{"address":"` + address + `","key_type":"ed25519"` + tc.field + `}]}`
+			body := `{"keys":[{"address":"` + address + `","key_type":"native.ed25519"` + tc.field + `}]}`
 			client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
 			defer server.Close()
 			keys, err := client.ListKeys(true)
@@ -1049,7 +1049,7 @@ func TestValidRekeyTargetIsRead(t *testing.T) {
 			}
 		})
 		t.Run("keytypes "+tc.name, func(t *testing.T) {
-			body := `{"key_types":[{"key_type":"ed25519"` + tc.field + `}]}`
+			body := `{"key_types":[{"key_type":"native.ed25519"` + tc.field + `}]}`
 			client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
 			defer server.Close()
 			kts, err := client.ListKeyTypes()
@@ -1063,7 +1063,7 @@ func TestValidRekeyTargetIsRead(t *testing.T) {
 	}
 	for _, wrong := range []string{`"true"`, `1`, `{}`} {
 		t.Run("keys wrong type "+wrong, func(t *testing.T) {
-			body := `{"keys":[{"address":"` + address + `","key_type":"ed25519","valid_rekey_target":` + wrong + `}]}`
+			body := `{"keys":[{"address":"` + address + `","key_type":"native.ed25519","valid_rekey_target":` + wrong + `}]}`
 			client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
 			defer server.Close()
 			if result, err := client.GetKeysResponseWithContext(context.Background()); err == nil || !strings.Contains(err.Error(), "failed to decode response") {
@@ -1071,7 +1071,7 @@ func TestValidRekeyTargetIsRead(t *testing.T) {
 			}
 		})
 		t.Run("keytypes wrong type "+wrong, func(t *testing.T) {
-			body := `{"key_types":[{"key_type":"ed25519","valid_rekey_target":` + wrong + `}]}`
+			body := `{"key_types":[{"key_type":"native.ed25519","valid_rekey_target":` + wrong + `}]}`
 			client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
 			defer server.Close()
 			if kts, err := client.ListKeyTypes(); err == nil || !strings.Contains(err.Error(), "failed to decode response") {
@@ -1102,14 +1102,14 @@ func TestGenerateKey_Success(t *testing.T) {
 		}
 		var req generateRequest
 		json.NewDecoder(r.Body).Decode(&req)
-		if req.KeyType != "ed25519" {
+		if req.KeyType != "native.ed25519" {
 			t.Fatalf("expected key_type ed25519, got %s", req.KeyType)
 		}
-		json.NewEncoder(w).Encode(GenerateResult{Address: "NEWADDR", KeyType: "ed25519"})
+		json.NewEncoder(w).Encode(GenerateResult{Address: "NEWADDR", KeyType: "native.ed25519"})
 	})
 	defer server.Close()
 
-	result, err := client.GenerateKey("ed25519", nil)
+	result, err := client.GenerateKey("native.ed25519", nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1125,11 +1125,11 @@ func TestGenerateKey_WithParameters(t *testing.T) {
 		if req.Parameters["label"] != "my-key" {
 			t.Fatalf("expected parameter label=my-key, got %s", req.Parameters["label"])
 		}
-		json.NewEncoder(w).Encode(GenerateResult{Address: sdkTestAddress(0xA0), KeyType: "ed25519"})
+		json.NewEncoder(w).Encode(GenerateResult{Address: sdkTestAddress(0xA0), KeyType: "native.ed25519"})
 	})
 	defer server.Close()
 
-	_, err := client.GenerateKey("ed25519", map[string]string{"label": "my-key"})
+	_, err := client.GenerateKey("native.ed25519", map[string]string{"label": "my-key"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1141,7 +1141,7 @@ func TestGenerateKey_AuthError(t *testing.T) {
 	})
 	defer server.Close()
 
-	_, err := client.GenerateKey("ed25519", nil)
+	_, err := client.GenerateKey("native.ed25519", nil)
 	if err != ErrAuthentication {
 		t.Fatalf("expected ErrAuthentication, got: %v", err)
 	}
@@ -1153,7 +1153,7 @@ func TestGenerateKey_Locked(t *testing.T) {
 	})
 	defer server.Close()
 
-	_, err := client.GenerateKey("ed25519", nil)
+	_, err := client.GenerateKey("native.ed25519", nil)
 	if err != ErrSignerLocked {
 		t.Fatalf("expected ErrSignerLocked, got: %v", err)
 	}
@@ -1184,7 +1184,7 @@ func TestDeleteKey_Success(t *testing.T) {
 func TestGenerateKeyRefusesAnAnswerWithNoAddress(t *testing.T) {
 	for _, tc := range []struct{ body, want string }{
 		{`{}`, "key generation failed: missing address"},
-		{`{"address":"","key_type":"ed25519"}`, "key generation failed: missing address"},
+		{`{"address":"","key_type":"native.ed25519"}`, "key generation failed: missing address"},
 		{`{"address":null}`, "key generation failed: missing address"},
 	} {
 		t.Run(tc.body, func(t *testing.T) {
@@ -1192,7 +1192,7 @@ func TestGenerateKeyRefusesAnAnswerWithNoAddress(t *testing.T) {
 				w.Write([]byte(tc.body))
 			})
 			defer server.Close()
-			if result, err := client.GenerateKey("ed25519", nil); err == nil || err.Error() != tc.want {
+			if result, err := client.GenerateKey("native.ed25519", nil); err == nil || err.Error() != tc.want {
 				t.Fatalf("GenerateKey() = %+v, %v; want %q", result, err, tc.want)
 			}
 		})

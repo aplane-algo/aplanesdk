@@ -222,7 +222,7 @@ func newSendFixture(t *testing.T, signer *sendSigner, node *sendAlgod) (*SignerC
 }
 
 func ordinaryKey(txn types.Transaction) KeyInfo {
-	return KeyInfo{Address: txn.Sender.String(), KeyType: "ed25519"}
+	return KeyInfo{Address: txn.Sender.String(), KeyType: "native.ed25519"}
 }
 
 func preparedFor(txn types.Transaction) PreparedGroup {
@@ -810,7 +810,7 @@ func sendWaitRounds(opts *SendOptions) uint64 {
 func TestSendPaymentPreparesThenSends(t *testing.T) {
 	sender := fakeAccount(41)
 	receiver := sdkTestAddress(42)
-	signer := &sendSigner{keys: []KeyInfo{{Address: sender, KeyType: "ed25519"}}}
+	signer := &sendSigner{keys: []KeyInfo{{Address: sender, KeyType: "native.ed25519"}}}
 	node := &sendAlgod{}
 	signer.t, node.t = t, t
 	client, signerServer := newTestClient(signer.handle)
@@ -1422,7 +1422,7 @@ func TestSendPreparedRoutesAnAccountThatLeftRotationByItsKey(t *testing.T) {
 	txn := verifyTestPayment(t, 41, 42, 1)
 	sender := txn.Sender.String()
 	holder := fakeAccount(45)
-	keys := []KeyInfo{{Address: sender, SigningFlow: SigningFlowRotating1}, {Address: holder, KeyType: "ed25519"}}
+	keys := []KeyInfo{{Address: sender, SigningFlow: SigningFlowRotating1}, {Address: holder, KeyType: "native.ed25519"}}
 	group := NewPreparedGroup(PreparedTransaction{Transaction: &txn, AuthAddress: holder})
 
 	t.Run("the chain confirms the rekey", func(t *testing.T) {
@@ -1593,7 +1593,7 @@ func TestSendTransactionsUsesTheChainAuthAddressOfARekeyedSender(t *testing.T) {
 	authorizer := fakeAccount(45)
 	var seen [][]SignRequest
 	var mu sync.Mutex
-	signer := &sendSigner{keys: []KeyInfo{{Address: authorizer, KeyType: "ed25519"}}}
+	signer := &sendSigner{keys: []KeyInfo{{Address: authorizer, KeyType: "native.ed25519"}}}
 	signer.sign = recordingSign(t, &seen, &mu)
 	node := &sendAlgod{authAddrs: map[string]string{sender: authorizer}}
 	client, algodClient := newSendFixture(t, signer, node)
@@ -1858,7 +1858,7 @@ func TestSendTransactionsAccountLookupFailureSignsNothing(t *testing.T) {
 // resolution, as the Prepare* helpers refuse it, before anything is signed.
 func TestSendTransactionsRefusesAKeyNotHeld(t *testing.T) {
 	txn := verifyTestPayment(t, 41, 42, 1)
-	signer := &sendSigner{keys: []KeyInfo{{Address: fakeAccount(45), KeyType: "ed25519"}}}
+	signer := &sendSigner{keys: []KeyInfo{{Address: fakeAccount(45), KeyType: "native.ed25519"}}}
 	node := &sendAlgod{}
 	client, algodClient := newSendFixture(t, signer, node)
 

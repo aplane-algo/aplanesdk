@@ -233,7 +233,7 @@ def test_list_keys_maps_authorization_kind_for_native_pq_and_witness():
         keys = client.list_keys(refresh=True)
 
     native_pq = keys[2]
-    assert native_pq.key_type == "falcon1024"
+    assert native_pq.key_type == "native.falcon1024"
     assert native_pq.authorization_kind == AUTHORIZATION_KIND_NATIVE_PQ
     # A native-PQ spending key carries no LogicSig profile. Callers must use
     # authorization_kind, not the absence of resources, to classify it.
@@ -258,7 +258,7 @@ def test_list_key_types_maps_creation_and_runtime_metadata():
         key_types = client.list_key_types()
 
     native_falcon = key_types[1]
-    assert native_falcon.key_type == "falcon1024"
+    assert native_falcon.key_type == "native.falcon1024"
     assert native_falcon.authorization_kind == "native_pq"
 
     generic_policy = key_types[2]

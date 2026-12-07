@@ -1239,7 +1239,7 @@ describe("prepare helpers and rotating accounts", () => {
     const ordinary = fakeAccount(43);
     const keys: WireKey[] = [
       { address: rotating, key_type: "aplane.rotating-triple-wotsc.v1", signing_flow: SIGNING_FLOW_ROTATING1 },
-      { address: ordinary, key_type: "ed25519" },
+      { address: ordinary, key_type: "native.ed25519" },
     ];
     restore = installSigners({
       [SIGNER]: (path) => {
@@ -1680,7 +1680,7 @@ describe("alternate spellings of an address", () => {
     const ordinary = fakeAccount(43);
     const keys: WireKey[] = [
       { address: rotating, key_type: "aplane.rotating-triple-wotsc.v1", signing_flow: SIGNING_FLOW_ROTATING1 },
-      { address: ordinary, key_type: "ed25519" },
+      { address: ordinary, key_type: "native.ed25519" },
     ];
     const setup = () => {
       const paths: string[] = [];

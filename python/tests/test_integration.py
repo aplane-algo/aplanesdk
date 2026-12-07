@@ -73,7 +73,7 @@ def _live_signer_port() -> int:
 
 @pytest.mark.skipif(not _integration_enabled(), reason="set APLANE_SDK_INTEGRATION=1")
 def test_live_signer_ed25519_workflow():
-    key_type = "ed25519"
+    key_type = "native.ed25519"
     client = _live_signer_client()
     address = ""
     cleanup = False
@@ -117,7 +117,7 @@ def test_live_signer_ed25519_workflow():
 
 @pytest.mark.skipif(not _integration_enabled(), reason="set APLANE_SDK_INTEGRATION=1")
 def test_live_signer_native_falcon_signing():
-    key_type = "falcon1024"
+    key_type = "native.falcon1024"
     client = _live_signer_client()
     address = ""
     cleanup = False
@@ -204,7 +204,7 @@ def test_live_native_falcon_signature_verifies_on_localnet():
     address = ""
     try:
         before = client.get_status()
-        address = client.generate_key("falcon1024", {}).address
+        address = client.generate_key("native.falcon1024", {}).address
         assert address
         _wait_for_keyset_revision(client, before.keyset_revision, "native Falcon generate")
         _fund_from_localnet_kmd(algod_client, address, 500_000)
@@ -364,7 +364,7 @@ def test_live_send_transactions_on_localnet():
     address = ""
     try:
         before = client.get_status()
-        address = client.generate_key("ed25519", {}).address
+        address = client.generate_key("native.ed25519", {}).address
         assert address
         _wait_for_keyset_revision(client, before.keyset_revision, "ed25519 generate")
         _fund_from_localnet_kmd(algod_client, address, 500_000)
