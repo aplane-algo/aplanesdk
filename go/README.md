@@ -746,8 +746,8 @@ if err != nil {
 
 | Key Type | Description | Notes |
 |----------|-------------|-------|
-| `ed25519` | Native Algorand keys | Standard signing |
-| `falcon1024` | Native post-quantum keys | Protocol-native Falcon-1024 signature (`PQsig`) |
+| `native.ed25519` | Native Algorand keys | Standard signing |
+| `native.falcon1024` | Native post-quantum keys | Protocol-native Falcon-1024 signature (`PQsig`) |
 | `aplane.falcon1024.v1` | Post-quantum plain host | Enabled by default. With bounds (transfer kinds, a recipient list, or limits only) a `bounded2` account; without, `plain1`, with no host rules or fee ceiling. `cosigned2` signing flow with a cosigner, none without one |
 | `aplane.ed25519.v1` | Ed25519 plain host | Library-visible; the same bounds and overlays as `aplane.falcon1024.v1`, and the spending key is classical |
 | `aplane.slhdsa128s.v1` | SLH-DSA-SHA2-128s plain host, deprecated | Deprecated for new accounts: use `aplane.slhdsa128s.v2`; existing accounts still sign. Hash-based post-quantum signature (FIPS 205, 7,856 bytes); the same bounds and overlays as `aplane.falcon1024.v1`. A plain spend is an 8-transaction group, so two fit in one group of 16 |
@@ -758,7 +758,7 @@ if err != nil {
 | `aplane.witness-ed25519.v1` | Witness key | Cosigner-custodied Ed25519 policy signature key; not a spending account |
 | `aplane.htlc.v1` | Hash-locked funds | Requires `preimage` arg |
 
-Only the protocol-native types, `ed25519` and `falcon1024`, and the Falcon plain
+Only the protocol-native types, `native.ed25519` and `native.falcon1024`, and the Falcon plain
 host, `aplane.falcon1024.v1`, are enabled by default. The operator must enable any other type on the node (`apadmin keytype
 enable <type>` or the apadmin KeyType Library) before key generation accepts
 it; until then generation fails with "key type ... is not enabled on this
@@ -912,8 +912,8 @@ result, err := client.SubmitSignedGroup(ctx, algodClient, signed, nil)
 
 | Key Type | Dummies Added | Signer's Charge |
 |----------|---------------|-----------------|
-| `ed25519` | 0 | 0 |
-| `falcon1024` (native) | 0 | 2,000 µAlgo native-PQ contribution |
+| `native.ed25519` | 0 | 0 |
+| `native.falcon1024` (native) | 0 | 2,000 µAlgo native-PQ contribution |
 | `aplane.falcon1024.v1` (LogicSig) | 1 | 1,000 µAlgo (the dummy's base fee) |
 | `aplane.slhdsa128s.v1` (LogicSig) | 7 | 7,000 µAlgo (the dummies' base fees) |
 | `aplane.leansphincs-beta.v1` (LogicSig) | 7 | 7,000 µAlgo (the dummies' base fees) |

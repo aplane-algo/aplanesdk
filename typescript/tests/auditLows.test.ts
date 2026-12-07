@@ -47,7 +47,7 @@ function signerHolding(address: string): void {
   globalThis.fetch = (async (url: string) => {
     const body = String(url).endsWith("/status")
       ? { state: "unlocked", key_count: 1, keyset_revision: 1 }
-      : { keys: [{ address, key_type: "ed25519" }] };
+      : { keys: [{ address, key_type: "native.ed25519" }] };
     return { status: 200, ok: true, json: async () => body };
   }) as any;
 }
@@ -187,7 +187,7 @@ describe("group ALGO balance", () => {
     globalThis.fetch = (async (url: string) => {
       const body = String(url).endsWith("/status")
         ? { state: "unlocked", key_count: 2, keyset_revision: 1 }
-        : { keys: [{ address: sender, key_type: "ed25519" }, { address: receiver, key_type: "ed25519" }] };
+        : { keys: [{ address: sender, key_type: "native.ed25519" }, { address: receiver, key_type: "native.ed25519" }] };
       return { status: 200, ok: true, json: async () => body };
     }) as any;
   };
@@ -509,8 +509,8 @@ describe("cosigned group key record", () => {
       revision: 1,
       keys: [
         { ...witness, signing_flow: "witness8" },
-        { address: sender, key_type: "ed25519", signing_flow: "cosigner9" },
-        { address: sender, key_type: "ed25519", signing_flow: "cosigner11" },
+        { address: sender, key_type: "native.ed25519", signing_flow: "cosigner9" },
+        { address: sender, key_type: "native.ed25519", signing_flow: "cosigner11" },
         { ...witness, signing_flow: "witness9" },
       ] as Record<string, unknown>[],
       fetches: 0,
@@ -548,7 +548,7 @@ describe("cosigned group key record", () => {
     // The operator changes the key: a new revision, and the next call reads
     // the new record.
     signer.revision = 2;
-    signer.keys = [{ address: sender, key_type: "ed25519", signing_flow: "cosigner10" }];
+    signer.keys = [{ address: sender, key_type: "native.ed25519", signing_flow: "cosigner10" }];
     await assert.rejects(attempt(), /signing flow "cosigner10"/);
     assert.equal(signer.fetches, 2);
 

@@ -388,7 +388,7 @@ class TestListKeys:
         client = make_client()
         resp = mock_response(200, {
             "keys": [
-                {"address": "ADDR1", "key_type": "ed25519", "public_key_hex": "abcd"},
+                {"address": "ADDR1", "key_type": "native.ed25519", "public_key_hex": "abcd"},
                 {
                     "address": "ADDR2",
                     "key_type": "aplane.falcon1024.v1",
@@ -409,7 +409,7 @@ class TestListKeys:
 
         assert len(keys) == 2
         assert keys[0].address == "ADDR1"
-        assert keys[0].key_type == "ed25519"
+        assert keys[0].key_type == "native.ed25519"
         assert keys[0].public_key_hex == "abcd"
         assert keys[1].logic_sig_resources.default == LogicSigResourceUsage(
             program_bytes=1612,
@@ -435,7 +435,7 @@ class TestListKeys:
     def test_cache(self):
         client = make_client()
         resp = mock_response(200, {
-            "keys": [{"address": "ADDR1", "key_type": "ed25519"}],
+            "keys": [{"address": "ADDR1", "key_type": "native.ed25519"}],
         })
         with patch.object(client.session, "get", return_value=resp) as mock_get:
             client.list_keys()
@@ -449,13 +449,13 @@ class TestListKeys:
         client = make_client()
         first = mock_response(200, {
             "keys": [
-                {"address": "ADDR1", "key_type": "ed25519"},
-                {"address": "ADDR2", "key_type": "ed25519"},
+                {"address": "ADDR1", "key_type": "native.ed25519"},
+                {"address": "ADDR2", "key_type": "native.ed25519"},
             ],
         })
         second = mock_response(200, {
             "keys": [
-                {"address": "ADDR1", "key_type": "ed25519"},
+                {"address": "ADDR1", "key_type": "native.ed25519"},
             ],
         })
 
@@ -486,7 +486,7 @@ class TestAuthResolution:
     def _keys(self, *addresses):
         return mock_response(200, {
             "keys": [
-                {"address": address, "key_type": "ed25519"}
+                {"address": address, "key_type": "native.ed25519"}
                 for address in addresses
             ],
         })
@@ -565,8 +565,8 @@ class TestListKeyTypes:
         resp = mock_response(200, {
             "key_types": [
                 {
-                    "key_type": "ed25519",
-                    "family": "ed25519",
+                    "key_type": "native.ed25519",
+                    "family": "native.ed25519",
                     "display_name": "Ed25519",
                     "authorization_kind": "ed25519",
                     "mnemonic_import": True,
@@ -592,8 +592,8 @@ class TestListKeyTypes:
             types = client.list_key_types()
 
         assert len(types) == 2
-        assert types[0].key_type == "ed25519"
-        assert types[0].family == "ed25519"
+        assert types[0].key_type == "native.ed25519"
+        assert types[0].family == "native.ed25519"
         assert types[0].mnemonic_import is True
         assert types[1].key_type == "aplane.falcon1024.v1"
         assert types[1].mnemonic_import is True
@@ -624,13 +624,13 @@ class TestGenerateKey:
         client = make_client()
         resp = mock_response(200, {
             "address": "NEWADDR123",
-            "key_type": "ed25519",
+            "key_type": "native.ed25519",
         })
         with patch.object(client.session, "post", return_value=resp):
-            result = client.generate_key("ed25519")
+            result = client.generate_key("native.ed25519")
 
         assert result.address == "NEWADDR123"
-        assert result.key_type == "ed25519"
+        assert result.key_type == "native.ed25519"
 
     def test_with_parameters(self):
         client = make_client()
@@ -654,7 +654,7 @@ class TestGenerateKey:
         client = make_client()
         with patch.object(client.session, "post", return_value=mock_response(401)):
             with pytest.raises(AuthenticationError):
-                client.generate_key("ed25519")
+                client.generate_key("native.ed25519")
 
     def test_truncated_sign_response_rejected(self):
         client = make_client()
@@ -686,14 +686,14 @@ class TestGenerateKey:
         resp = mock_response(403, {"error": "signer is locked", "code": "locked"})
         with patch.object(client.session, "post", return_value=resp):
             with pytest.raises(SignerUnavailableError):
-                client.generate_key("ed25519")
+                client.generate_key("native.ed25519")
 
     @pytest.mark.parametrize("body", [None, {"error": "forbidden"}])
     def test_forbidden_without_code_is_generic_error(self, body):
         client = make_client()
         with patch.object(client.session, "post", return_value=mock_response(403, body)):
             with pytest.raises(SignerError) as excinfo:
-                client.generate_key("ed25519")
+                client.generate_key("native.ed25519")
         assert type(excinfo.value) is SignerError
         assert excinfo.value.code == ""
 
@@ -702,7 +702,7 @@ class TestGenerateKey:
         resp = mock_response(403, {"error": "signer is locked", "code": "locked"})
         with patch.object(client.session, "post", return_value=resp):
             with pytest.raises(SignerUnavailableError) as excinfo:
-                client.generate_key("ed25519")
+                client.generate_key("native.ed25519")
         assert excinfo.value.code == "locked"
 
     def test_forbidden_code_is_not_locked(self):
@@ -713,17 +713,17 @@ class TestGenerateKey:
         )
         with patch.object(client.session, "post", return_value=resp):
             with pytest.raises(SignerError) as excinfo:
-                client.generate_key("ed25519")
+                client.generate_key("native.ed25519")
         assert not isinstance(excinfo.value, SignerUnavailableError)
         assert excinfo.value.code == "forbidden"
         assert "node role" in str(excinfo.value)
 
     def test_missing_required_fields(self):
         client = make_client()
-        resp = mock_response(200, {"key_type": "ed25519"})
+        resp = mock_response(200, {"key_type": "native.ed25519"})
         with patch.object(client.session, "post", return_value=resp):
             with pytest.raises(SignerError, match="missing address"):
-                client.generate_key("ed25519")
+                client.generate_key("native.ed25519")
 
     @pytest.mark.parametrize("key_type", [None, "", "absent"])
     def test_an_empty_key_type_is_accepted(self, key_type):
@@ -734,15 +734,15 @@ class TestGenerateKey:
         if key_type != "absent":
             body["key_type"] = key_type
         with patch.object(client.session, "post", return_value=mock_response(200, body)):
-            result = client.generate_key("ed25519")
+            result = client.generate_key("native.ed25519")
         assert result.address == "NEWADDR123"
         assert result.key_type == ""
 
     def test_uses_client_timeout(self):
         client = make_client()
-        resp = mock_response(200, {"address": "NEWADDR123", "key_type": "ed25519"})
+        resp = mock_response(200, {"address": "NEWADDR123", "key_type": "native.ed25519"})
         with patch.object(client.session, "post", return_value=resp) as mock_post:
-            client.generate_key("ed25519")
+            client.generate_key("native.ed25519")
         assert mock_post.call_args.kwargs["timeout"] == 10
 
 
@@ -808,7 +808,7 @@ _UNSIGNED_ANSWER_CALLS = {
     "keys": ("get", lambda client: client.list_keys(refresh=True)),
     "key types": ("get", lambda client: client.list_key_types()),
     "plan": ("post", lambda client: client.plan_group([fake_signer.payment()])),
-    "key generation": ("post", lambda client: client.generate_key("ed25519")),
+    "key generation": ("post", lambda client: client.generate_key("native.ed25519")),
     "sign cancel": ("post", lambda client: client.cancel_sign_request("sdk-test")),
     "key deletion": ("delete", lambda client: client.delete_key("ADDR")),
 }
@@ -816,10 +816,10 @@ _UNSIGNED_ANSWER_CALLS = {
 # For each, an answer with one field of the wrong type.
 _WRONG_TYPED_ANSWERS = {
     "status": b'{"state":"unlocked","keyset_revision":"4"}',
-    "keys": b'{"keys":[{"address":"ADDR1","key_type":"ed25519","is_witness_key":"no"}]}',
-    "key types": b'{"key_types":[{"key_type":"ed25519","creation_params":[{"name":"n","min":-1}]}]}',
+    "keys": b'{"keys":[{"address":"ADDR1","key_type":"native.ed25519","is_witness_key":"no"}]}',
+    "key types": b'{"key_types":[{"key_type":"native.ed25519","creation_params":[{"name":"n","min":-1}]}]}',
     "plan": b'{"transactions":"5458aa"}',
-    "key generation": b'{"address":"NEWADDR","key_type":"ed25519","parameters":{"a":1}}',
+    "key generation": b'{"address":"NEWADDR","key_type":"native.ed25519","parameters":{"a":1}}',
     "sign cancel": b'{"state":5}',
 }
 
@@ -862,7 +862,7 @@ class TestAnswersReadByShape:
         if what == "keys":
             body = b'{"keys":[{"address":"ADDR1","valid_rekey_target":' + wrong + b"}]}"
         else:
-            body = b'{"key_types":[{"key_type":"ed25519","valid_rekey_target":' + wrong + b"}]}"
+            body = b'{"key_types":[{"key_type":"native.ed25519","valid_rekey_target":' + wrong + b"}]}"
         client = make_client()
         with patch.object(client.session, method, return_value=raw_response(200, body)):
             with pytest.raises(SignerError) as excinfo:
@@ -874,10 +874,10 @@ class TestAnswersReadByShape:
     def test_valid_rekey_target_is_read_as_sent_and_false_when_left_out(self):
         keys = raw_response(200, json.dumps({
             "keys": [
-                {"address": "ADDR1", "key_type": "ed25519", "valid_rekey_target": True},
+                {"address": "ADDR1", "key_type": "native.ed25519", "valid_rekey_target": True},
                 {"address": "ADDR2", "key_type": "aplane.htlc.v1", "valid_rekey_target": False},
-                {"address": "ADDR3", "key_type": "ed25519"},
-                {"address": "ADDR4", "key_type": "ed25519", "valid_rekey_target": None},
+                {"address": "ADDR3", "key_type": "native.ed25519"},
+                {"address": "ADDR4", "key_type": "native.ed25519", "valid_rekey_target": None},
             ],
         }).encode())
         client = make_client()
@@ -887,9 +887,9 @@ class TestAnswersReadByShape:
 
         key_types = raw_response(200, json.dumps({
             "key_types": [
-                {"key_type": "ed25519", "valid_rekey_target": True},
+                {"key_type": "native.ed25519", "valid_rekey_target": True},
                 {"key_type": "aplane.htlc.v1", "valid_rekey_target": False},
-                {"key_type": "falcon1024"},
+                {"key_type": "native.falcon1024"},
                 {"key_type": "aplane.falcon1024.v1", "valid_rekey_target": None},
             ],
         }).encode())
@@ -899,7 +899,7 @@ class TestAnswersReadByShape:
 
     def test_a_failed_key_list_read_keeps_the_cache(self):
         client = make_client()
-        good = mock_response(200, {"keys": [{"address": "ADDR1", "key_type": "ed25519"}]})
+        good = mock_response(200, {"keys": [{"address": "ADDR1", "key_type": "native.ed25519"}]})
         with patch.object(client.session, "get", side_effect=[good, raw_response(200, b"[]")]):
             client.list_keys()
             with pytest.raises(SignerError):
@@ -1992,7 +1992,7 @@ class TestSignPreparedCosignedGroup:
                 held(PreparedTransaction(transaction=txns[2], auth_address=spend_b, ), cosigned_key(spend_b)),
                 held(PreparedTransaction(
                     transaction=txns[3], auth_address=primary, app_call_info={"mode": "primary"},
-                ), KeyInfo(address=primary, key_type="ed25519", authorization_kind="ed25519")),
+                ), KeyInfo(address=primary, key_type="native.ed25519", authorization_kind="ed25519")),
             ])
             sign = lambda: sign_prepared_cosigned_group(
                 user_client=user,
@@ -2327,7 +2327,7 @@ class TestSignPreparedCosignedGroup:
                         auth_address=native_pq,
                     ), KeyInfo(
                             address=native_pq,
-                            key_type="falcon1024",
+                            key_type="native.falcon1024",
                             authorization_kind=AUTHORIZATION_KIND_NATIVE_PQ,
                         )),
                 ]),
@@ -2794,7 +2794,7 @@ class TestSignPreparedCosignedGroup:
                         transaction=txn,
                         auth_address=account,
                         pq_scheme="f1",
-                    ), KeyInfo(address=account, key_type="falcon1024"))
+                    ), KeyInfo(address=account, key_type="native.falcon1024"))
                 ]),
             )
 
@@ -3673,7 +3673,7 @@ class TestPrepHelpers:
 
     def _keys(self, address):
         return mock_response(200, {
-            "keys": [{"address": address, "key_type": "ed25519"}],
+            "keys": [{"address": address, "key_type": "native.ed25519"}],
         })
 
     def test_prepare_payment(self):
@@ -3893,7 +3893,7 @@ class TestPrepHelpers:
         client = make_client()
         keys = mock_response(200, {
             "keys": [
-                {"address": sender, "key_type": "ed25519"},
+                {"address": sender, "key_type": "native.ed25519"},
                 {"address": rekey_to, "key_type": "test.rotating", "signing_flow": flow},
             ],
         })

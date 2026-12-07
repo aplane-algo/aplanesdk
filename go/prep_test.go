@@ -36,7 +36,7 @@ func newPrepTestClients(t *testing.T, sender string, receiver string, senderAmou
 		case r.URL.Path == "/keys":
 			keys := append([]KeyInfo{{
 				Address: sender,
-				KeyType: "ed25519",
+				KeyType: "native.ed25519",
 			}}, extraKeys...)
 			json.NewEncoder(w).Encode(KeysResponse{
 				Keys: keys,
@@ -311,7 +311,7 @@ func newKeyRegTestClientsWithBalance(t *testing.T, sender string, incentiveEligi
 		case r.URL.Path == "/status":
 			json.NewEncoder(w).Encode(StatusResponse{State: "unlocked", KeysetRevision: 1})
 		case r.URL.Path == "/keys":
-			json.NewEncoder(w).Encode(KeysResponse{Keys: []KeyInfo{{Address: sender, KeyType: "ed25519"}}})
+			json.NewEncoder(w).Encode(KeysResponse{Keys: []KeyInfo{{Address: sender, KeyType: "native.ed25519"}}})
 		case r.URL.Path == "/v2/transactions/params":
 			json.NewEncoder(w).Encode(map[string]any{
 				"fee":               1000,

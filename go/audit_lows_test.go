@@ -284,8 +284,8 @@ func TestCosignedGroupTakesTheSpendableKeyFromTheSigner(t *testing.T) {
 	// chosen, from the fresh list and from the cache alike.
 	signer := &keysetSigner{revision: 1, keys: []KeyInfo{
 		{Address: sender, KeyType: KeyTypeWitnessFalcon1024, IsWitnessKey: true, SigningFlow: "witness8"},
-		{Address: sender, KeyType: "ed25519", SigningFlow: "cosigner9"},
-		{Address: sender, KeyType: "ed25519", SigningFlow: "cosigner11"},
+		{Address: sender, KeyType: "native.ed25519", SigningFlow: "cosigner9"},
+		{Address: sender, KeyType: "native.ed25519", SigningFlow: "cosigner11"},
 		{Address: sender, KeyType: KeyTypeWitnessFalcon1024, IsWitnessKey: true, SigningFlow: "witness9"},
 	}}
 	client, closeServer := signer.client(t)
@@ -311,7 +311,7 @@ func TestCosignedGroupTakesTheSpendableKeyFromTheSigner(t *testing.T) {
 	// The operator changes the key: a new revision, and the next call reads
 	// the new record.
 	signer.revision = 2
-	signer.keys = []KeyInfo{{Address: sender, KeyType: "ed25519", SigningFlow: "cosigner10"}}
+	signer.keys = []KeyInfo{{Address: sender, KeyType: "native.ed25519", SigningFlow: "cosigner10"}}
 	if err := attempt(client); err == nil || !strings.Contains(err.Error(), `signing flow "cosigner10"`) {
 		t.Fatalf("after a keyset change: error = %v, want the new record", err)
 	}

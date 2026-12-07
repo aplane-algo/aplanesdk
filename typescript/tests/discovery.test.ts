@@ -497,7 +497,7 @@ describe("EndpointCosignerResolver", () => {
         endpoint.keys.push({ ...witnessRecord(WITNESS_C), address: id(WITNESS_A) });
       }, "invalid cosigner metadata"],
       ["f-misspelled", (endpoint) => {
-        endpoint.keys.push({ address: misspelled, key_type: "ed25519" });
+        endpoint.keys.push({ address: misspelled, key_type: "native.ed25519" });
       }, "invalid cosigner metadata"],
       ["g-not-hex", (endpoint) => {
         endpoint.keys.push({ ...witnessRecord(WITNESS_C), public_key_hex: "zz" });
@@ -530,7 +530,7 @@ describe("EndpointCosignerResolver", () => {
   it("skips records that are not witness keys, or name no key type", async () => {
     const net = new Network();
     net.add("alpha", [
-      { address: fakeAddress(3), key_type: "ed25519", public_key_hex: "not hex" },
+      { address: fakeAddress(3), key_type: "native.ed25519", public_key_hex: "not hex" },
       { address: "NOT-AN-ID", key_type: "", public_key_hex: "zz", is_witness_key: true },
       witnessRecord(WITNESS_A),
     ]);

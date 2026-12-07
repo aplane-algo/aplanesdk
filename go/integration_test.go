@@ -97,7 +97,7 @@ func liveSignerPort(t *testing.T) int {
 }
 
 func TestIntegrationLiveSignerEd25519Workflow(t *testing.T) {
-	const keyType = "ed25519"
+	const keyType = "native.ed25519"
 	client := liveSignerClient(t)
 	defer client.Close()
 
@@ -182,7 +182,7 @@ func TestIntegrationLiveSignerEd25519Workflow(t *testing.T) {
 }
 
 func TestIntegrationNativeFalconSigning(t *testing.T) {
-	const keyType = "falcon1024"
+	const keyType = "native.falcon1024"
 	client := liveSignerClient(t)
 	defer client.Close()
 

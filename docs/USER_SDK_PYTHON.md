@@ -838,7 +838,7 @@ host. Each account names its own in `KeyInfo.cosigner_component_key_type`.
 ### Generate A Key
 
 ```python
-result = client.generate_key("ed25519")
+result = client.generate_key("native.ed25519")
 print(result.address)
 for warning in result.warnings:
     print("warning:", warning)

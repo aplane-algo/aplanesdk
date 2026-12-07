@@ -24,7 +24,7 @@ func TestResolveAuthAddressSelfSigning(t *testing.T) {
 			json.NewEncoder(w).Encode(KeysResponse{
 				Keys: []KeyInfo{{
 					Address: "SENDER",
-					KeyType: "ed25519",
+					KeyType: "native.ed25519",
 				}},
 			})
 		default:
@@ -42,8 +42,8 @@ func TestResolveAuthAddressSelfSigning(t *testing.T) {
 	if resolved.Address != "SENDER" || resolved.AuthAddress != "SENDER" || resolved.IsRekeyed {
 		t.Fatalf("resolved auth mismatch: %#v", resolved)
 	}
-	if resolved.KeyInfo.KeyType != "ed25519" {
-		t.Fatalf("key type = %q, want ed25519", resolved.KeyInfo.KeyType)
+	if resolved.KeyInfo.KeyType != "native.ed25519" {
+		t.Fatalf("key type = %q, want native.ed25519", resolved.KeyInfo.KeyType)
 	}
 }
 
@@ -59,7 +59,7 @@ func TestResolveAuthAddressRekeyedAccount(t *testing.T) {
 			json.NewEncoder(w).Encode(KeysResponse{
 				Keys: []KeyInfo{{
 					Address: "AUTH",
-					KeyType: "ed25519",
+					KeyType: "native.ed25519",
 				}},
 			})
 		default:
@@ -91,7 +91,7 @@ func TestResolveAuthAddressRejectsRekeyedNotSignable(t *testing.T) {
 			json.NewEncoder(w).Encode(KeysResponse{
 				Keys: []KeyInfo{{
 					Address: "SENDER",
-					KeyType: "ed25519",
+					KeyType: "native.ed25519",
 				}},
 			})
 		default:
@@ -127,7 +127,7 @@ func TestListKeysIfKeysetChangedUsesRevision(t *testing.T) {
 			json.NewEncoder(w).Encode(KeysResponse{
 				Keys: []KeyInfo{{
 					Address: keyAddress,
-					KeyType: "ed25519",
+					KeyType: "native.ed25519",
 				}},
 			})
 		default:

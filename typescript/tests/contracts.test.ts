@@ -243,7 +243,7 @@ describe("signer API contract fixtures", () => {
     const client = new SignerClient("http://localhost:11270");
     const keyTypes = await client.listKeyTypes();
     const nativeFalcon = keyTypes[1];
-    assert.equal(nativeFalcon.keyType, "falcon1024");
+    assert.equal(nativeFalcon.keyType, "native.falcon1024");
     assert.equal(nativeFalcon.authorizationKind, "native_pq");
 
     const genericPolicy = keyTypes[2];
@@ -448,7 +448,7 @@ describe("signer API contract fixtures", () => {
 
     const client = new SignerClient("http://localhost:11270");
     const nativePq = (await client.listKeys(true))[2];
-    assert.equal(nativePq.keyType, "falcon1024");
+    assert.equal(nativePq.keyType, "native.falcon1024");
     assert.equal(nativePq.authorizationKind, "native_pq");
     // A native-PQ spending key carries no LogicSig profile. Callers must use
     // authorizationKind, not the absence of resources, to classify it.

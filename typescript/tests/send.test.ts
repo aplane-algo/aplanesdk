@@ -75,7 +75,7 @@ function fixture(signer: SendSigner, node = new FakeAlgod()) {
 }
 
 function ordinaryKey(txn: Transaction): WireKey {
-  return { address: txn.sender.toString(), key_type: "ed25519" };
+  return { address: txn.sender.toString(), key_type: "native.ed25519" };
 }
 
 function preparedFor(txn: Transaction): PreparedGroup {
@@ -677,7 +677,7 @@ describe("sendPrepared", () => {
   it("sendPayment prepares, then sends", async () => {
     const sender = fakeAccount(41);
     const receiver = fakeAddress(42);
-    const signer = new SendSigner([{ address: sender, key_type: "ed25519" }]);
+    const signer = new SendSigner([{ address: sender, key_type: "native.ed25519" }]);
     const { client, algod, node } = fixture(signer);
 
     const result = await client.sendPayment(algod, { sender, receiver, amount: 1_000_000 });
@@ -1320,7 +1320,7 @@ describe("sendTransactions", () => {
     const txn = fakePayment(41, 42, 1);
     const sender = txn.sender.toString();
     const holder = fakeAccount(45);
-    const { signer, requests } = recordingSigner([{ address: holder, key_type: "ed25519" }]);
+    const { signer, requests } = recordingSigner([{ address: holder, key_type: "native.ed25519" }]);
     const node = new FakeAlgod();
     node.authAddrs[sender] = holder;
     const { client, algod } = fixture(signer, node);
@@ -2214,7 +2214,7 @@ describe("an account that left rotation", () => {
   const holder = fakeAccount(45);
   const keys: WireKey[] = [
     { address: sender, signing_flow: SIGNING_FLOW_ROTATING1 },
-    { address: holder, key_type: "ed25519" },
+    { address: holder, key_type: "native.ed25519" },
   ];
   const group: PreparedGroup = { transactions: [{ transaction: txn, authAddress: holder }] };
 

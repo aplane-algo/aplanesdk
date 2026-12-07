@@ -61,7 +61,7 @@
   }
  },
  "native_falcon_single": {
-  "key_type": "falcon1024",
+  "key_type": "native.falcon1024",
   "request": {
    "requests": [
     {
@@ -86,7 +86,7 @@
   }
  },
  "ed25519_pair": {
-  "key_type": "ed25519",
+  "key_type": "native.ed25519",
   "request": {
    "requests": [
     {
