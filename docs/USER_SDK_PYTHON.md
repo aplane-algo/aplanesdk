@@ -934,7 +934,7 @@ Generic LogicSig runtime args are passed as raw bytes:
 signed = client.sign_transaction(
     txn,
     auth_address="LOGICSIG_ADDRESS",
-    lsig_args={"preimage": b"secret"},
+    lsig_args={"preimage": secret_bytes},  # an HTLC takes exactly 32 bytes
 )
 ```
 

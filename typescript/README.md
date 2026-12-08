@@ -283,7 +283,7 @@ const signed = await client.signTransaction(txn, "SIGNER_KEY_ADDRESS");
 const signed = await client.signTransaction(
   txn,
   "HASHLOCK_ADDRESS",
-  { preimage: new Uint8Array([/* secret value */]) }
+  { preimage: secretBytes } // an HTLC takes exactly 32 bytes
 );
 
 // Either submit and wait with the SDK...
@@ -797,7 +797,7 @@ action (`rotate recover` in apshell).
 | `aplane.leansphincs-beta.v2` | leanSPHINCS plain host, beta, group signing | As `aplane.slhdsa128s.v2`, on leanSPHINCS |
 | `aplane.witness-falcon1024.v1` | Witness key | Cosigner-custodied Falcon-1024 policy signature key; not a spending account |
 | `aplane.witness-ed25519.v1` | Witness key | Cosigner-custodied Ed25519 policy signature key; not a spending account |
-| `aplane.htlc.v1` | Hash-locked funds | Requires `preimage` arg (check `signingArgs`) |
+| `aplane.htlc.v1` | Hash-locked funds | Requires a 32-byte `preimage` arg (check `signingArgs`) |
 
 Only the protocol-native types, `native.ed25519` and `native.falcon1024`, and the Falcon plain
 host, `aplane.falcon1024.v1`, are enabled by default. The operator must enable any other type on the node (`apadmin keytype

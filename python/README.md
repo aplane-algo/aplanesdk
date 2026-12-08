@@ -274,7 +274,7 @@ signed = client.sign_transaction(txn, auth_address="SIGNER_KEY_ADDRESS")
 signed = client.sign_transaction(
     txn,
     auth_address="HASHLOCK_ADDRESS",
-    lsig_args={"preimage": b"secret_value"}
+    lsig_args={"preimage": secret_bytes}  # an HTLC takes exactly 32 bytes
 )
 
 # Submit and wait with the SDK (SendResult, or SubmissionError)
@@ -809,7 +809,7 @@ client.close()
 | `aplane.leansphincs-beta.v2` | leanSPHINCS plain host, beta, group signing | As `aplane.slhdsa128s.v2`, on leanSPHINCS |
 | `aplane.witness-falcon1024.v1` | Witness key | Cosigner-custodied Falcon-1024 policy signature key; not a spending account |
 | `aplane.witness-ed25519.v1` | Witness key | Cosigner-custodied Ed25519 policy signature key; not a spending account |
-| `aplane.htlc.v1` | Hash-locked funds | Requires `preimage` arg (check `signing_args`) |
+| `aplane.htlc.v1` | Hash-locked funds | Requires a 32-byte `preimage` arg (check `signing_args`) |
 
 Only the protocol-native types, `native.ed25519` and `native.falcon1024`, and the Falcon plain
 host, `aplane.falcon1024.v1`, are enabled by default. The operator must enable any other type on the node (`apadmin keytype
