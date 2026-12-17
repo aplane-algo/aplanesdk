@@ -1,0 +1,56 @@
+{
+  "key_type": "aplane.falcon1024.v1",
+  "parameters": {
+    "cosigner_public_key": "11223344556677889900aabbccddeeff",
+    "rekey_authority": "spending_key"
+  },
+  "host": {
+    "contract": "plain1",
+    "base_signature_arg_layout": {
+      "count": 1,
+      "max_sizes": [
+        1423
+      ]
+    },
+    "rekey": "spending_key",
+    "cosigner": {
+      "contract": "cosigner2",
+      "component_key_type": "aplane.witness-falcon1024.v1",
+      "component_key_id": "cosigner:falcon1024:EXAMPLE",
+      "signature_max_size": 1423,
+      "required_on": [
+        "spend",
+        "spending_rekey"
+      ]
+    },
+    "runtime_args": [],
+    "derived_args": [],
+    "argument_layout": [
+      {
+        "index": 0,
+        "name": "base_signature_0",
+        "source": "base_signature",
+        "max_size": 1423,
+        "paths": {
+          "spend": "required",
+          "spending_rekey": "required",
+          "listed_rekey": "required"
+        }
+      },
+      {
+        "index": 1,
+        "name": "cosigner_signature",
+        "source": "cosigner",
+        "max_size": 1423,
+        "paths": {
+          "spend": "required",
+          "spending_rekey": "required",
+          "listed_rekey": "forbidden"
+        }
+      }
+    ]
+  },
+  "warnings": [
+    "The fee limit is below what this account's own transactions cost."
+  ]
+}

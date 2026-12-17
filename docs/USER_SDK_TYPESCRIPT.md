@@ -725,6 +725,9 @@ locked signer is returned as status data. Use `keysetRevision` as a
 process-local signal to refresh `listKeys(true)` only when the loaded keyset
 changes. Do not treat it as durable across apsigner restarts.
 
+`role` is the caller's role, the role its SSH key is enrolled in: `client` or
+`agent`. See [Generate As An Agent](#generate-as-an-agent).
+
 The SDK also uses `approvalWaitSeconds` to size `/sign` deadlines. If discovery
 fails or the field is missing or out of range, signing falls back to 6
 minutes.
@@ -762,6 +765,11 @@ for (const key of keys) {
 - `validRekeyTarget`: whether an aplane key of this type may be the signing
   authority an account is rekeyed to, its own account included. On a key
   record it is the value the key recorded when it was created.
+- `label`: the label the key was given at generation, absent when it has none.
+  A label locates a key; only its address identifies it.
+- `generatedBy`: the principal ID that generated or imported the key, such as
+  `agent:SHA256:...`, `client:SHA256:...` or `system:product-admin`; absent
+  for a key written before keys recorded it.
 
 `logicSigResources` publishes independent program-byte, argument-byte, and
 maximum-opcode-cost demand by authorization path. Non-bounded LogicSig keys
@@ -822,7 +830,7 @@ This is the easiest way to discover:
 ### Generate And Delete A Key
 
 ```ts
-const generated = await client.generateKey("native.ed25519");
+const generated = await client.generateKey("native.ed25519", undefined, "payroll");
 console.log(generated.address, generated.keyType);
 for (const warning of generated.warnings ?? []) {
   console.log("warning:", warning);
@@ -834,6 +842,59 @@ await client.deleteKey(generated.address);
 `warnings` is the signer's advice about the account it created, such as a
 deprecated key type or spends with no bounds or cosigner. The account exists
 either way.
+
+The third argument, the key's label, is optional. The key records the label
+and the principal that generated it, which `listKeys()` reports as `label` and
+`generatedBy`. A label is unique on the node: one another aplane key holds is
+refused with a `SignerError` whose `code` is `ErrorCodes.LabelInUse` (HTTP
+409). A generation whose answer was lost may hold it, so list the keys and
+look for it before choosing another label.
+
+### Prepare A Generation
+
+```ts
+const preparation = await client.prepareGenerateKey(
+  "aplane.falcon1024.v1",
+  { cosigner: witnessKeyId, rekey_authority: "spending_key" },
+  "treasury",
+);
+console.log(preparation.keyType, preparation.parameters, preparation.warnings);
+```
+
+`prepareGenerateKey()` takes `generateKey()`'s arguments, which the signer
+judges by the same rules, the label check included, and creates nothing. The
+`GeneratePreparation` it returns carries the key type, the normalized
+`parameters` (a cosigner named by its Witness Key ID resolved to the
+reference's public key), the account's `host` contract, absent for a key type
+without one, and `warnings`. The host's cosigner names its key by
+`componentKeyId`, the Witness Key ID; `publicKeyHex` and the other fields set
+only from the final program are absent. The preparation has no address, which
+depends on a spending key that does not exist yet, and grants nothing:
+`generateKey()` repeats every check.
+
+### Generate As An Agent
+
+A key enrolled in the agent role (`StatusResponse.role` is `agent`) reaches
+only `/status`, `/keys`, `/keytypes`, `/cosigners`, `/admin/generate` and
+`/admin/generate/prepare`: `getStatus()`, `listKeys()`, `listKeyTypes()`,
+`listCosigners()`, `generateKey()` and `prepareGenerateKey()`.
+
+```ts
+for (const cosigner of await client.listCosigners()) {
+  console.log(cosigner.name, cosigner.componentKeyType, cosigner.componentKeyId);
+}
+```
+
+`listCosigners()` returns every cosigner reference the operator imported,
+whether or not an account uses it, as `CosignerReference` objects: `name`,
+`componentKeyType` and `componentKeyId`, the Witness Key ID. Only an agent may
+list them; a client's request is refused with a plain `SignerError` whose
+`code` is `ErrorCodes.Forbidden` (HTTP 403).
+
+An agent's generation, and its preparation, must give a label, and names a
+cosigner only by Witness Key ID in the `cosigner` parameter: a
+`cosigner_public_key` parameter or a reference name is refused with a
+`SignerError` whose `code` is `ErrorCodes.BadRequest` (HTTP 400).
 
 ### Sign One Transaction
 
@@ -1433,6 +1494,11 @@ Main SDK error classes:
 `ErrorCodes.RekeyTargetNotValid` (`rekey_target_not_valid`, HTTP 403, a plain
 `SignerError`) means the rekey target is an aplane key this signer holds that
 is not a valid rekey target.
+
+`ErrorCodes.LabelInUse` (`label_in_use`, HTTP 409, a plain `SignerError`)
+means another aplane key on the node holds the label a generation or its
+preparation gave. A generation whose answer was lost may hold it, so list the
+keys before choosing another label.
 
 Example:
 

@@ -641,7 +641,10 @@ type HealthResponse struct {
 
 // StatusResponse is the response from the /status endpoint.
 type StatusResponse struct {
-	NodeRole            string   `json:"node_role,omitempty"`
+	NodeRole string `json:"node_role,omitempty"`
+	// Role is the caller's role: the role its SSH key is enrolled in,
+	// "client" or "agent".
+	Role                string   `json:"role,omitempty"`
 	BuildVersion        string   `json:"build_version"`
 	State               string   `json:"state"`
 	SignerLocked        bool     `json:"signer_locked"`
@@ -836,6 +839,13 @@ type KeyInfo struct {
 	// to, its own account included. A rekey to it when it is false is refused
 	// with ErrCodeRekeyTargetNotValid. False when the signer does not report it.
 	ValidRekeyTarget bool `json:"valid_rekey_target"`
+	// Label is the label the key was given at generation, empty when it has
+	// none. A label locates a key; only its address identifies it.
+	Label string `json:"label,omitempty"`
+	// GeneratedBy is the principal ID that generated or imported the key,
+	// such as "agent:SHA256:...", "client:SHA256:..." or
+	// "system:product-admin". Empty for a key written before keys recorded it.
+	GeneratedBy string `json:"generated_by,omitempty"`
 }
 
 // KeysResponse is the response from the /keys endpoint.
@@ -868,14 +878,52 @@ type GenerateResult struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// generateRequest is the request payload for key generation.
+// GeneratePreparation is the answer of PrepareGenerateKey: the account a
+// generation with the same arguments would create, resolved and checked as
+// the generation is, with nothing created. It has no address, which depends
+// on a spending key that does not exist yet, and it grants nothing: the
+// generation repeats every check.
+type GeneratePreparation struct {
+	KeyType string `json:"key_type"`
+	// Parameters are the normalized creation values, with a cosigner named
+	// by its Witness Key ID resolved to the reference's public key.
+	Parameters map[string]string `json:"parameters,omitempty"`
+	// Host is the account's host contract, nil for a key type without one.
+	// Its cosigner's ComponentKeyID is the Witness Key ID; fields set only
+	// from the final program, such as the cosigner's PublicKeyHex, are empty.
+	Host *HostInfo `json:"host,omitempty"`
+	// Warnings are the signer's advice about the account, as GenerateResult
+	// carries them.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// CosignerReference is a cosigner reference the operator imported: a name
+// for a cosigner's witness key. A generation names a cosigner by its
+// ComponentKeyID, the Witness Key ID, in the "cosigner" parameter; an
+// agent's generation must.
+type CosignerReference struct {
+	Name             string `json:"name"`
+	ComponentKeyType string `json:"component_key_type"`
+	// ComponentKeyID is the Witness Key ID, as HostCosignerInfo carries it
+	// for an account that embeds the key.
+	ComponentKeyID string `json:"component_key_id"`
+}
+
+// generateRequest is the request payload for key generation and its
+// preparation.
 type generateRequest struct {
 	KeyType    string            `json:"key_type"`
 	Parameters map[string]string `json:"parameters,omitempty"`
+	Label      string            `json:"label,omitempty"`
 }
 
 // keyTypesResponse is the internal response from the /keytypes endpoint.
 type keyTypesResponse = KeyTypesResponse
+
+// cosignersResponse is the internal response from the /cosigners endpoint.
+type cosignersResponse struct {
+	Cosigners []CosignerReference `json:"cosigners"`
+}
 
 // keysResponse is the internal response from the /keys endpoint.
 type keysResponse = KeysResponse

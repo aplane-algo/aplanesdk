@@ -221,6 +221,17 @@ export interface KeyInfo {
    * `ErrorCodes.RekeyTargetNotValid`. False when the signer does not report it.
    */
   validRekeyTarget?: boolean;
+  /**
+   * The label the key was given at generation, absent when it has none. A
+   * label locates a key; only its address identifies it.
+   */
+  label?: string;
+  /**
+   * The principal ID that generated or imported the key, such as
+   * "agent:SHA256:...", "client:SHA256:..." or "system:product-admin".
+   * Absent for a key written before keys recorded it.
+   */
+  generatedBy?: string;
 }
 
 /**
@@ -429,6 +440,8 @@ export interface KeyTypeInfo {
 export interface StatusResponse {
   /** Signer node role, such as "signer" or "cosigner", when reported */
   nodeRole?: string;
+  /** The caller's role, the role its SSH key is enrolled in: "client" or "agent" */
+  role?: string;
   /** Signer build version, when reported */
   buildVersion?: string;
   /** Current lock state: "locked", "unlocked", or "unknown" */
@@ -624,6 +637,43 @@ export interface GenerateResult {
    * way.
    */
   warnings?: string[];
+}
+
+/**
+ * Result of preparing a key generation: the account a generation with the
+ * same arguments would create, resolved and checked as the generation is,
+ * with nothing created. It has no address, which depends on a spending key
+ * that does not exist yet, and it grants nothing: the generation repeats
+ * every check.
+ */
+export interface GeneratePreparation {
+  /** Type of key the generation would create */
+  keyType: string;
+  /**
+   * The normalized creation parameters, with a cosigner named by its Witness
+   * Key ID resolved to the reference's public key
+   */
+  parameters?: Record<string, string>;
+  /**
+   * The account's host contract, absent for a key type without one. Its
+   * cosigner's componentKeyId is the Witness Key ID; fields set only from the
+   * final program, such as the cosigner's publicKeyHex, are absent.
+   */
+  host?: HostInfo;
+  /** The signer's advice about the account, as GenerateResult carries it */
+  warnings?: string[];
+}
+
+/**
+ * A cosigner reference the operator imported: a name for a cosigner's witness
+ * key. A generation names a cosigner by its componentKeyId, the Witness Key
+ * ID, in the "cosigner" parameter; an agent's generation must.
+ */
+export interface CosignerReference {
+  name: string;
+  componentKeyType: string;
+  /** The Witness Key ID, as HostCosignerInfo carries it for an account that embeds the key */
+  componentKeyId: string;
 }
 
 /**
@@ -1307,6 +1357,12 @@ export const ErrorCodes = {
    * (`validRekeyTarget` false). Nothing was signed.
    */
   RekeyTargetNotValid: "rekey_target_not_valid",
+  /**
+   * 409: a generation, or its preparation, gave a label another aplane key on
+   * the node holds. A generation whose answer was lost may hold it, so list
+   * the keys before choosing another label.
+   */
+  LabelInUse: "label_in_use",
   Internal: "internal",
 } as const;
 

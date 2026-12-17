@@ -141,6 +141,8 @@ export type {
   KeyTypeInfo,
   StatusResponse,
   GenerateResult,
+  GeneratePreparation,
+  CosignerReference,
   ClientConfig,
   ClientEndpointConfig,
   ClientEndpointRegistry,

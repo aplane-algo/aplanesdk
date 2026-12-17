@@ -163,6 +163,24 @@ signing rejection. Both need a signer with the aplane change that adds
 `valid_rekey_target`. An older signer does not report the field, and the SDKs
 then read it as false. No SDK behaviour depends on either.
 
+The agent role needs a signer with the aplane change that adds it. `/status`
+carries `role`, the caller's role (`client` or `agent`); each key record in
+`/keys` carries `label` and `generated_by`, the principal that generated or
+imported the key; and `/admin/generate` takes an optional `label`, unique on
+the node. Go's `GenerateKey` takes the label as a third argument, with no
+two-argument form: pass `""` for none. TypeScript's `generateKey` and
+Python's `generate_key` take it as an optional third argument. Two calls are
+new: `PrepareGenerateKey`/`prepareGenerateKey`/`prepare_generate_key`
+(`POST /admin/generate/prepare`, which creates nothing and returns a
+`GeneratePreparation`) and `ListCosigners`/`listCosigners`/`list_cosigners`
+(`GET /cosigners`, agents only, returning `CosignerReference` entries). The
+error code `label_in_use` (HTTP 409; `ErrCodeLabelInUse`,
+`ErrorCodes.LabelInUse`, `ERR_CODE_LABEL_IN_USE`) refuses a label another
+aplane key on the node holds; it surfaces as the generic signer API error with
+that code. A signer without the change reports none of the fields, which the
+SDKs then read as empty, refuses a generation that gives a label with HTTP 400
+as a request with an unknown field, and does not serve the two new routes.
+
 Rotating accounts need a signer whose stage programs carry their stage
 number, added in aplane PR #285. After its version byte, every stage program
 now pushes its stage as 8 bytes and pops it again. That makes each program 11

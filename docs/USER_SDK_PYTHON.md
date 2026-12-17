@@ -740,6 +740,9 @@ locked signer is returned as status data. Use `keyset_revision` as a
 process-local signal to refresh `list_keys(refresh=True)` only when the loaded
 keyset changes. Do not treat it as durable across apsigner restarts.
 
+`role` is the caller's role, the role its SSH key is enrolled in: `client` or
+`agent`. See [Generate As An Agent](#generate-as-an-agent).
+
 The SDK also uses `approval_wait_seconds` to size `/sign` deadlines. If
 discovery fails or the field is missing or out of range, signing falls back
 to 6 minutes.
@@ -774,6 +777,11 @@ Useful `KeyInfo` fields include:
 - `valid_rekey_target`: whether an aplane key of this type may be the signing
   authority an account is rekeyed to, its own account included. On a key
   record it is the value the key recorded when it was created.
+- `label`: the label the key was given at generation, empty when it has none.
+  A label locates a key; only its address identifies it.
+- `generated_by`: the principal ID that generated or imported the key, such
+  as `agent:SHA256:...`, `client:SHA256:...` or `system:product-admin`; empty
+  for a key written before keys recorded it.
 
 `logic_sig_resources` publishes independent program-byte, argument-byte, and
 maximum-opcode-cost demand by authorization path. Non-bounded LogicSig keys
@@ -838,7 +846,7 @@ host. Each account names its own in `KeyInfo.cosigner_component_key_type`.
 ### Generate A Key
 
 ```python
-result = client.generate_key("native.ed25519")
+result = client.generate_key("native.ed25519", label="payroll")
 print(result.address)
 for warning in result.warnings:
     print("warning:", warning)
@@ -863,6 +871,13 @@ result = client.generate_key(
 )
 ```
 
+`label` is optional. The key records the label and the principal that
+generated it, which `list_keys()` reports as `label` and `generated_by`. A
+label is unique on the node: one another aplane key holds is refused with a
+`SignerError` whose `code` is `ERR_CODE_LABEL_IN_USE` (HTTP 409). A generation
+whose answer was lost may hold it, so list the keys and look for it before
+choosing another label.
+
 ### Delete A Key
 
 ```python
@@ -870,6 +885,51 @@ client.delete_key("ADDRESS_TO_DELETE")
 ```
 
 This is also an authenticated admin operation and requires an unlocked signer.
+
+### Prepare A Generation
+
+```python
+preparation = client.prepare_generate_key(
+    "aplane.falcon1024.v1",
+    {"cosigner": witness_key_id, "rekey_authority": "spending_key"},
+    label="treasury",
+)
+print(preparation.key_type, preparation.parameters, preparation.warnings)
+```
+
+`prepare_generate_key()` takes `generate_key()`'s arguments, which the signer
+judges by the same rules, the label check included, and creates nothing. The
+`GeneratePreparation` it returns carries the key type, the normalized
+`parameters` (a cosigner named by its Witness Key ID resolved to the
+reference's public key), the account's `host` contract, `None` for a key type
+without one, and `warnings`. The host's cosigner names its key by
+`component_key_id`, the Witness Key ID; `public_key_hex` and the other fields
+set only from the final program are empty. The preparation has no address,
+which depends on a spending key that does not exist yet, and grants nothing:
+`generate_key()` repeats every check.
+
+### Generate As An Agent
+
+A key enrolled in the agent role (`StatusResponse.role` is `agent`) reaches
+only `/status`, `/keys`, `/keytypes`, `/cosigners`, `/admin/generate` and
+`/admin/generate/prepare`: `get_status()`, `list_keys()`, `list_key_types()`,
+`list_cosigners()`, `generate_key()` and `prepare_generate_key()`.
+
+```python
+for cosigner in client.list_cosigners():
+    print(cosigner.name, cosigner.component_key_type, cosigner.component_key_id)
+```
+
+`list_cosigners()` returns every cosigner reference the operator imported,
+whether or not an account uses it, as `CosignerReference` objects: `name`,
+`component_key_type` and `component_key_id`, the Witness Key ID. Only an agent
+may list them; a client's request is refused with a plain `SignerError` whose
+`code` is `ERR_CODE_FORBIDDEN` (HTTP 403).
+
+An agent's generation, and its preparation, must give a label, and names a
+cosigner only by Witness Key ID in the `cosigner` parameter: a
+`cosigner_public_key` parameter or a reference name is refused with a
+`SignerError` whose `code` is `ERR_CODE_BAD_REQUEST` (HTTP 400).
 
 ### Sign One Transaction
 
@@ -1477,6 +1537,11 @@ The SDK raises typed exceptions for the common signer-side failure cases:
 `ERR_CODE_REKEY_TARGET_NOT_VALID` (`rekey_target_not_valid`, HTTP 403, a plain
 `SignerError`) means the rekey target is an aplane key this signer holds that
 is not a valid rekey target.
+
+`ERR_CODE_LABEL_IN_USE` (`label_in_use`, HTTP 409, a plain `SignerError`)
+means another aplane key on the node holds the label a generation or its
+preparation gave. A generation whose answer was lost may hold it, so list the
+keys before choosing another label.
 
 A submission you make yourself with algosdk raises algosdk's own errors.
 

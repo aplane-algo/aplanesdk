@@ -243,6 +243,9 @@ Returns list of `KeyInfo`:
 - `valid_rekey_target`: whether an aplane key of this type may be the signing
   authority an account is rekeyed to, its own account included. On a key
   record it is the value the key recorded when it was created.
+- `label`: the label the key was given at generation, empty when it has none
+- `generated_by`: the principal ID that generated or imported the key, such as
+  `agent:SHA256:...` or `system:product-admin`; empty when not recorded
 
 **Discovering required arguments for generic LogicSigs:**
 
@@ -996,7 +999,8 @@ object (empty, cut off, `null`, a list, text after it, `NaN`) or a field of
 the wrong type or out of range is an answer that could not be read:
 
 - at a request that releases no signature (`/status`, `/keys`, `/keytypes`,
-  `/plan`, `/admin/generate`, `/sign/cancel`, `DELETE /admin/keys`) it is a
+  `/cosigners`, `/plan`, `/admin/generate`, `/admin/generate/prepare`,
+  `/sign/cancel`, `DELETE /admin/keys`) it is a
   plain `SignerError` beginning "failed to decode ... response". A `/status`
   that cannot be read never stops a sign request: the SDK then uses its
   default approval wait;

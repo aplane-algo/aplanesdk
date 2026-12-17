@@ -777,9 +777,95 @@ func (c *SignerClient) ListKeyTypes() ([]KeyTypeInfo, error) {
 	return ktResp.KeyTypes, nil
 }
 
-// GenerateKey generates a new key on the signer.
-func (c *SignerClient) GenerateKey(keyType string, parameters map[string]string) (*GenerateResult, error) {
-	genReq := generateRequest{KeyType: keyType, Parameters: parameters}
+// ListCosigners returns every cosigner reference the operator imported,
+// whether or not an account uses it. A generation names one by its
+// ComponentKeyID in the "cosigner" parameter. Only an agent may list them: a
+// client's request is refused with a 403 *APIError whose Code is
+// ErrCodeForbidden.
+func (c *SignerClient) ListCosigners() ([]CosignerReference, error) {
+	reqCtx, cancel := c.requestContext(context.Background(), inventoryTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, "GET", c.baseURL+"/cosigners", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list cosigners: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == 401 {
+		return nil, ErrAuthentication
+	}
+	if resp.StatusCode == 403 {
+		return nil, lockedForbiddenError(resp)
+	}
+	if resp.StatusCode == 503 {
+		return nil, ErrSignerUnavailable
+	}
+	if resp.StatusCode != 200 {
+		return nil, signerHTTPError(resp)
+	}
+
+	var cosResp cosignersResponse
+	if err := readAnswer(resp.Body, &cosResp); err != nil {
+		return nil, fmt.Errorf("failed to decode response: %w", err)
+	}
+
+	return cosResp.Cosigners, nil
+}
+
+// PrepareGenerateKey asks the signer what GenerateKey with the same arguments
+// would create, judged by the same rules, and creates nothing. The answer has
+// no address, and grants nothing: the generation repeats every check.
+func (c *SignerClient) PrepareGenerateKey(keyType string, parameters map[string]string, label string) (*GeneratePreparation, error) {
+	genReq := generateRequest{KeyType: keyType, Parameters: parameters, Label: label}
+	jsonBody, err := json.Marshal(genReq)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal request: %w", err)
+	}
+
+	reqCtx, cancel := c.requestContext(context.Background(), mutationTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, "POST", c.baseURL+"/admin/generate/prepare", bytes.NewBuffer(jsonBody))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prepare key generation: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == 401 {
+		return nil, ErrAuthentication
+	}
+	if resp.StatusCode == 403 {
+		return nil, lockedForbiddenError(resp)
+	}
+	if resp.StatusCode != 200 {
+		return nil, signerHTTPErrorOp(resp, "key generation preparation failed")
+	}
+
+	var preparation GeneratePreparation
+	if err := readAnswer(resp.Body, &preparation); err != nil {
+		return nil, fmt.Errorf("failed to decode response: %w", err)
+	}
+	return &preparation, nil
+}
+
+// GenerateKey generates a new key on the signer. A non-empty label is
+// recorded on the key and must be unique on the node: one another aplane key
+// holds is refused with ErrCodeLabelInUse. An agent's generation must give
+// one.
+func (c *SignerClient) GenerateKey(keyType string, parameters map[string]string, label string) (*GenerateResult, error) {
+	genReq := generateRequest{KeyType: keyType, Parameters: parameters, Label: label}
 	jsonBody, err := json.Marshal(genReq)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal request: %w", err)

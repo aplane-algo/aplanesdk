@@ -15,6 +15,7 @@
     "rotating_stage_unproven": "temporary",
     "rotating_stage_changed": "request_error",
     "rotating_window_not_current": "request_error",
-    "rekey_target_not_valid": "authorization"
+    "rekey_target_not_valid": "authorization",
+    "label_in_use": "request_error"
   }
 }

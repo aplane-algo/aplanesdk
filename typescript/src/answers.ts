@@ -295,6 +295,7 @@ const ROTATING_ACCOUNT_STATUS: AnswerShape = {
 export const STATUS_ANSWER: AnswerShape = {
   fields: {
     node_role: "string",
+    role: "string",
     build_version: "string",
     state: "string",
     signer_locked: "bool",
@@ -382,12 +383,24 @@ const KEY_INFO: AnswerShape = {
     template_provenance_status: "string",
     template_provenance_note: "string",
     valid_rekey_target: "bool",
+    label: "string",
+    generated_by: "string",
   },
 };
 
 /** /keys */
 export const KEYS_ANSWER: AnswerShape = {
   fields: { keys: { list: KEY_INFO } },
+};
+
+/** /admin/generate/prepare: after HOST, which it reads. */
+export const GENERATE_PREPARE_ANSWER: AnswerShape = {
+  fields: {
+    key_type: "string",
+    parameters: { map: "string" },
+    host: HOST,
+    warnings: { list: "string" },
+  },
 };
 
 const CREATION_PARAM: AnswerShape = {
@@ -419,6 +432,15 @@ const CREATION_PARAM: AnswerShape = {
     example: "string",
     placeholder: "string",
     default: "string",
+  },
+};
+
+/** /cosigners */
+export const COSIGNERS_ANSWER: AnswerShape = {
+  fields: {
+    cosigners: {
+      list: { fields: { name: "string", component_key_type: "string", component_key_id: "string" } },
+    },
   },
 };
 

@@ -89,6 +89,10 @@ const (
 	// own address included, to an aplane key this signer holds that is not a
 	// valid rekey target (KeyInfo.ValidRekeyTarget false). Nothing was signed.
 	ErrCodeRekeyTargetNotValid = "rekey_target_not_valid"
+	// ErrCodeLabelInUse (409): a generation, or its preparation, gave a label
+	// another aplane key on the node holds. A generation whose answer was
+	// lost may hold it, so list the keys before choosing another label.
+	ErrCodeLabelInUse = "label_in_use"
 )
 
 // APIError preserves the HTTP status, stable wire error code, and message of
