@@ -222,7 +222,7 @@ func liveRotatingAccount(t *testing.T, ctx context.Context, client *SignerClient
 	}
 	generated, err := client.GenerateKey(keyType, map[string]string{
 		"network": base64.StdEncoding.EncodeToString(params.GenesisHash),
-	})
+	}, "")
 	if err != nil {
 		t.Fatalf("generate rotating account: %v", err)
 	}

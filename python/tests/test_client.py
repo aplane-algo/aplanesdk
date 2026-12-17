@@ -745,6 +745,186 @@ class TestGenerateKey:
             client.generate_key("native.ed25519")
         assert mock_post.call_args.kwargs["timeout"] == 10
 
+    @pytest.mark.parametrize("label", [None, "", "treasury-timelock"])
+    def test_sends_a_label_only_when_given(self, label):
+        client = make_client()
+        resp = mock_response(200, {"address": "NEWADDR123", "key_type": "native.ed25519"})
+        with patch.object(client.session, "post", return_value=resp) as mock_post:
+            client.generate_key("native.ed25519", label=label)
+        body = mock_post.call_args.kwargs["json"]
+        if label:
+            assert body["label"] == label
+        else:
+            assert "label" not in body
+
+    def test_label_in_use_is_a_coded_generic_error(self):
+        message = 'label "treasury" is in use by another aplane key'
+        assert aplanesdk.ERR_CODE_LABEL_IN_USE == "label_in_use"
+        client = make_client()
+        resp = mock_response(409, {"error": message, "code": aplanesdk.ERR_CODE_LABEL_IN_USE})
+        with patch.object(client.session, "post", return_value=resp):
+            with pytest.raises(SignerError) as excinfo:
+                client.generate_key("native.ed25519", label="treasury")
+        assert type(excinfo.value) is SignerError
+        assert excinfo.value.code == aplanesdk.ERR_CODE_LABEL_IN_USE
+        assert str(excinfo.value) == message
+
+
+# ---------------------------------------------------------------------------
+# prepare_generate_key
+# ---------------------------------------------------------------------------
+
+class TestPrepareGenerateKey:
+    def test_posts_the_generation_request_and_reads_the_preparation(self):
+        client = make_client()
+        resp = mock_response(200, {
+            "key_type": "aplane.falcon1024.v1",
+            "parameters": {"cosigner_public_key": "1122", "rekey_authority": "spending_key"},
+            "host": {
+                "contract": "plain1",
+                "rekey": "spending_key",
+                "cosigner": {
+                    "contract": "cosigner2",
+                    "component_key_type": KEY_TYPE_WITNESS_FALCON1024,
+                    "component_key_id": "cosigner:falcon1024:EXAMPLE",
+                    "signature_max_size": 1423,
+                    "required_on": ["spend"],
+                },
+            },
+            "warnings": ["advice"],
+        })
+        parameters = {"cosigner": "cosigner:falcon1024:EXAMPLE", "rekey_authority": "spending_key"}
+        with patch.object(client.session, "post", return_value=resp) as mock_post:
+            preparation = client.prepare_generate_key("aplane.falcon1024.v1", parameters, "treasury")
+
+        assert mock_post.call_args.args[0] == "http://localhost:11270/admin/generate/prepare"
+        assert mock_post.call_args.kwargs["json"] == {
+            "key_type": "aplane.falcon1024.v1",
+            "parameters": parameters,
+            "label": "treasury",
+        }
+        assert preparation.key_type == "aplane.falcon1024.v1"
+        assert preparation.parameters == {"cosigner_public_key": "1122", "rekey_authority": "spending_key"}
+        assert preparation.host is not None
+        assert preparation.host.contract == "plain1"
+        assert preparation.host.cosigner is not None
+        assert preparation.host.cosigner.component_key_id == "cosigner:falcon1024:EXAMPLE"
+        assert preparation.host.cosigner.public_key_hex == ""
+        assert preparation.warnings == ["advice"]
+
+    def test_a_key_type_without_a_host_has_none(self):
+        client = make_client()
+        resp = mock_response(200, {"key_type": "native.ed25519"})
+        with patch.object(client.session, "post", return_value=resp) as mock_post:
+            preparation = client.prepare_generate_key("native.ed25519")
+        assert mock_post.call_args.kwargs["json"] == {"key_type": "native.ed25519"}
+        assert preparation.host is None
+        assert preparation.parameters is None
+        assert preparation.warnings == []
+
+    def test_keeps_the_key_cache(self):
+        # A preparation creates nothing, so the next list_keys answers from
+        # the cache.
+        client = make_client()
+        keys = mock_response(200, {"keys": [{"address": "ADDR1", "key_type": "native.ed25519"}]})
+        with patch.object(client.session, "get", return_value=keys):
+            client.list_keys(refresh=True)
+        with patch.object(client.session, "post", return_value=mock_response(200, {"key_type": "native.ed25519"})):
+            client.prepare_generate_key("native.ed25519")
+        with patch.object(client.session, "get") as mock_get:
+            assert [key.address for key in client.list_keys()] == ["ADDR1"]
+        mock_get.assert_not_called()
+
+    def test_locked_code_is_locked(self):
+        client = make_client()
+        resp = mock_response(403, {"error": "signer is locked", "code": "locked"})
+        with patch.object(client.session, "post", return_value=resp):
+            with pytest.raises(SignerUnavailableError) as excinfo:
+                client.prepare_generate_key("native.ed25519")
+        assert excinfo.value.code == "locked"
+
+    @pytest.mark.parametrize(
+        "status, code", [(409, aplanesdk.ERR_CODE_LABEL_IN_USE), (400, aplanesdk.ERR_CODE_BAD_REQUEST)]
+    )
+    def test_a_refusal_is_a_coded_generic_error(self, status, code):
+        client = make_client()
+        with patch.object(client.session, "post", return_value=mock_response(status, {"error": "refused", "code": code})):
+            with pytest.raises(SignerError) as excinfo:
+                client.prepare_generate_key("native.ed25519", label="treasury")
+        assert type(excinfo.value) is SignerError
+        assert excinfo.value.code == code
+
+    def test_auth_error(self):
+        client = make_client()
+        with patch.object(client.session, "post", return_value=mock_response(401)):
+            with pytest.raises(AuthenticationError):
+                client.prepare_generate_key("native.ed25519")
+
+    def test_uses_client_timeout(self):
+        client = make_client()
+        resp = mock_response(200, {"key_type": "native.ed25519"})
+        with patch.object(client.session, "post", return_value=resp) as mock_post:
+            client.prepare_generate_key("native.ed25519")
+        assert mock_post.call_args.kwargs["timeout"] == 10
+
+
+# ---------------------------------------------------------------------------
+# list_cosigners
+# ---------------------------------------------------------------------------
+
+class TestListCosigners:
+    def test_returns_the_cosigner_references(self):
+        client = make_client()
+        resp = mock_response(200, {
+            "cosigners": [
+                {
+                    "name": "lab",
+                    "component_key_type": KEY_TYPE_WITNESS_FALCON1024,
+                    "component_key_id": "cosigner:falcon1024:EXAMPLE",
+                },
+            ],
+        })
+        with patch.object(client.session, "get", return_value=resp) as mock_get:
+            cosigners = client.list_cosigners()
+        assert mock_get.call_args.args[0] == "http://localhost:11270/cosigners"
+        assert cosigners == [
+            aplanesdk.CosignerReference(
+                name="lab",
+                component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                component_key_id="cosigner:falcon1024:EXAMPLE",
+            )
+        ]
+
+    def test_a_clients_forbidden_refusal_is_a_coded_generic_error(self):
+        # Listing cosigners is for agents: a client's 403 is not a signing
+        # rejection.
+        client = make_client()
+        resp = mock_response(403, {"error": "forbidden: cosigners.view", "code": "forbidden"})
+        with patch.object(client.session, "get", return_value=resp):
+            with pytest.raises(SignerError) as excinfo:
+                client.list_cosigners()
+        assert type(excinfo.value) is SignerError
+        assert excinfo.value.code == "forbidden"
+
+    def test_locked_code_is_locked(self):
+        client = make_client()
+        resp = mock_response(403, {"error": "signer is locked", "code": "locked"})
+        with patch.object(client.session, "get", return_value=resp):
+            with pytest.raises(SignerUnavailableError):
+                client.list_cosigners()
+
+    def test_auth_error(self):
+        client = make_client()
+        with patch.object(client.session, "get", return_value=mock_response(401)):
+            with pytest.raises(AuthenticationError):
+                client.list_cosigners()
+
+    def test_uses_client_timeout(self):
+        client = make_client()
+        with patch.object(client.session, "get", return_value=mock_response(200, {"cosigners": []})) as mock_get:
+            client.list_cosigners()
+        assert mock_get.call_args.kwargs["timeout"] == 10
+
 
 # ---------------------------------------------------------------------------
 # delete_key
@@ -809,6 +989,11 @@ _UNSIGNED_ANSWER_CALLS = {
     "key types": ("get", lambda client: client.list_key_types()),
     "plan": ("post", lambda client: client.plan_group([fake_signer.payment()])),
     "key generation": ("post", lambda client: client.generate_key("native.ed25519")),
+    "key generation preparation": (
+        "post",
+        lambda client: client.prepare_generate_key("native.ed25519"),
+    ),
+    "cosigners": ("get", lambda client: client.list_cosigners()),
     "sign cancel": ("post", lambda client: client.cancel_sign_request("sdk-test")),
     "key deletion": ("delete", lambda client: client.delete_key("ADDR")),
 }
@@ -820,6 +1005,8 @@ _WRONG_TYPED_ANSWERS = {
     "key types": b'{"key_types":[{"key_type":"native.ed25519","creation_params":[{"name":"n","min":-1}]}]}',
     "plan": b'{"transactions":"5458aa"}',
     "key generation": b'{"address":"NEWADDR","key_type":"native.ed25519","parameters":{"a":1}}',
+    "key generation preparation": b'{"key_type":"aplane.falcon1024.v1","host":{"cosigner":{"component_key_id":7}}}',
+    "cosigners": b'{"cosigners":[{"name":"lab","component_key_id":7}]}',
     "sign cancel": b'{"state":5}',
 }
 

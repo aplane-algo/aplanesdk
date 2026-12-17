@@ -1,5 +1,6 @@
 {
   "node_role": "signer",
+  "role": "agent",
   "build_version": "v0.30.0 (commit: fixture, built: 2026-01-01T00:00:00Z, linux/amd64)",
   "state": "unlocked",
   "signer_locked": false,

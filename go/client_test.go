@@ -945,7 +945,15 @@ func TestSignerAnswersRefuseNullAndTrailingData(t *testing.T) {
 			return err
 		}},
 		{"/admin/generate", `{"address":"` + sdkTestAddress(0xA3) + `"}`, func(c *SignerClient) error {
-			_, err := c.GenerateKey("native.ed25519", nil)
+			_, err := c.GenerateKey("native.ed25519", nil, "")
+			return err
+		}},
+		{"/admin/generate/prepare", `{"key_type":"native.ed25519"}`, func(c *SignerClient) error {
+			_, err := c.PrepareGenerateKey("native.ed25519", nil, "")
+			return err
+		}},
+		{"/cosigners", `{"cosigners":[{"name":"lab","component_key_type":"aplane.witness-ed25519.v1","component_key_id":"cosigner:ed25519:EXAMPLE"}]}`, func(c *SignerClient) error {
+			_, err := c.ListCosigners()
 			return err
 		}},
 		{"/plan", string(plan), func(c *SignerClient) error {
@@ -1109,7 +1117,7 @@ func TestGenerateKey_Success(t *testing.T) {
 	})
 	defer server.Close()
 
-	result, err := client.GenerateKey("native.ed25519", nil)
+	result, err := client.GenerateKey("native.ed25519", nil, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1122,16 +1130,251 @@ func TestGenerateKey_WithParameters(t *testing.T) {
 	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
 		var req generateRequest
 		json.NewDecoder(r.Body).Decode(&req)
-		if req.Parameters["label"] != "my-key" {
-			t.Fatalf("expected parameter label=my-key, got %s", req.Parameters["label"])
+		if req.Parameters["network"] != "testnet" {
+			t.Fatalf("expected parameter network=testnet, got %s", req.Parameters["network"])
 		}
-		json.NewEncoder(w).Encode(GenerateResult{Address: sdkTestAddress(0xA0), KeyType: "native.ed25519"})
+		json.NewEncoder(w).Encode(GenerateResult{Address: sdkTestAddress(0xA0), KeyType: "aplane.falcon1024.v1"})
 	})
 	defer server.Close()
 
-	_, err := client.GenerateKey("native.ed25519", map[string]string{"label": "my-key"})
+	_, err := client.GenerateKey("aplane.falcon1024.v1", map[string]string{"network": "testnet"}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// The label is a top-level member of the generation body and of its
+// preparation's, sent only when given.
+func TestGenerateRequestsSendLabelOnlyWhenGiven(t *testing.T) {
+	calls := []struct {
+		path   string
+		answer string
+		call   func(*SignerClient, string) error
+	}{
+		{"/admin/generate", `{"address":"` + sdkTestAddress(0xA0) + `"}`, func(c *SignerClient, label string) error {
+			_, err := c.GenerateKey("native.ed25519", nil, label)
+			return err
+		}},
+		{"/admin/generate/prepare", `{"key_type":"native.ed25519"}`, func(c *SignerClient, label string) error {
+			_, err := c.PrepareGenerateKey("native.ed25519", nil, label)
+			return err
+		}},
+	}
+	for _, call := range calls {
+		for _, label := range []string{"", "treasury-timelock"} {
+			t.Run(call.path+" label="+label, func(t *testing.T) {
+				var body map[string]any
+				client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != "POST" || r.URL.Path != call.path {
+						t.Errorf("request = %s %s, want POST %s", r.Method, r.URL.Path, call.path)
+					}
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Errorf("decode request body: %v", err)
+					}
+					w.Write([]byte(call.answer))
+				})
+				defer server.Close()
+
+				if err := call.call(client, label); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				got, sent := body["label"]
+				if label == "" {
+					if sent {
+						t.Fatalf("body = %v, want no label", body)
+					}
+					return
+				}
+				if got != label {
+					t.Fatalf("body label = %v, want %q", got, label)
+				}
+			})
+		}
+	}
+}
+
+// --- PrepareGenerateKey tests ---
+
+func TestPrepareGenerateKey_ReadsThePreparation(t *testing.T) {
+	raw, err := os.ReadFile(sdkContractFixturePath(t, "admin_generate_prepare_response_plain_host.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	witnessKeyID := "cosigner:falcon1024:EXAMPLE"
+	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/admin/generate/prepare" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		var req generateRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request body: %v", err)
+		}
+		want := generateRequest{
+			KeyType:    "aplane.falcon1024.v1",
+			Parameters: map[string]string{"cosigner": witnessKeyID, "rekey_authority": "spending_key"},
+			Label:      "treasury",
+		}
+		if !reflect.DeepEqual(req, want) {
+			t.Errorf("request = %+v, want %+v", req, want)
+		}
+		w.Write(raw)
+	})
+	defer server.Close()
+
+	preparation, err := client.PrepareGenerateKey("aplane.falcon1024.v1",
+		map[string]string{"cosigner": witnessKeyID, "rekey_authority": "spending_key"}, "treasury")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if preparation.KeyType != "aplane.falcon1024.v1" || preparation.Parameters["cosigner_public_key"] == "" {
+		t.Fatalf("preparation = %+v", preparation)
+	}
+	if preparation.Host == nil || preparation.Host.Contract != HostContractPlain1 || preparation.Host.Cosigner == nil {
+		t.Fatalf("preparation host = %+v", preparation.Host)
+	}
+	if got := preparation.Host.Cosigner; got.ComponentKeyID != witnessKeyID || got.PublicKeyHex != "" {
+		t.Fatalf("preparation cosigner = %+v, want Witness Key ID %s and no public key", got, witnessKeyID)
+	}
+	if len(preparation.Warnings) != 1 {
+		t.Fatalf("preparation warnings = %q, want one", preparation.Warnings)
+	}
+}
+
+// A preparation creates nothing, so it leaves the key cache alone.
+func TestPrepareGenerateKey_KeepsTheKeyCache(t *testing.T) {
+	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"key_type":"native.ed25519"}`))
+	})
+	defer server.Close()
+	client.keyCache = map[string]*KeyInfo{"ADDR": {Address: "ADDR"}}
+
+	if _, err := client.PrepareGenerateKey("native.ed25519", nil, ""); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if client.keyCache == nil {
+		t.Fatal("preparation dropped the key cache")
+	}
+}
+
+func TestPrepareGenerateKey_Refusals(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+		check  func(*testing.T, error)
+	}{
+		{"unauthorized", 401, "", func(t *testing.T, err error) {
+			if err != ErrAuthentication {
+				t.Fatalf("expected ErrAuthentication, got: %v", err)
+			}
+		}},
+		{"locked", 403, ErrCodeLocked, func(t *testing.T, err error) {
+			if err != ErrSignerLocked {
+				t.Fatalf("expected ErrSignerLocked, got: %v", err)
+			}
+		}},
+		{"bad request", 400, ErrCodeBadRequest, func(t *testing.T, err error) {
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Code != ErrCodeBadRequest || apiErr.StatusCode != 400 {
+				t.Fatalf("expected a bad_request *APIError, got: %v", err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+				if tc.code == "" {
+					w.WriteHeader(tc.status)
+					return
+				}
+				writeCodedError(w, tc.status, tc.code, "refused")
+			})
+			defer server.Close()
+			preparation, err := client.PrepareGenerateKey("native.ed25519", nil, "")
+			if preparation != nil {
+				t.Fatalf("preparation = %+v, want nil", preparation)
+			}
+			tc.check(t, err)
+		})
+	}
+}
+
+// --- ListCosigners tests ---
+
+func TestListCosigners_ReadsTheReferences(t *testing.T) {
+	raw, err := os.ReadFile(sdkContractFixturePath(t, "cosigners_response.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/cosigners" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		w.Write(raw)
+	})
+	defer server.Close()
+
+	cosigners, err := client.ListCosigners()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []CosignerReference{
+		{Name: "corridor-cosigner", ComponentKeyType: KeyTypeWitnessFalcon1024, ComponentKeyID: "cosigner:falcon1024:EXAMPLE"},
+		{Name: "lab-ed25519", ComponentKeyType: KeyTypeWitnessEd25519, ComponentKeyID: "cosigner:ed25519:EXAMPLE"},
+	}
+	if !reflect.DeepEqual(cosigners, want) {
+		t.Fatalf("cosigners = %+v, want %+v", cosigners, want)
+	}
+}
+
+// /cosigners is for agents: a client's request is a forbidden *APIError, not
+// a signing rejection.
+func TestListCosigners_Refusals(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+		check  func(*testing.T, error)
+	}{
+		{"unauthorized", 401, "", func(t *testing.T, err error) {
+			if err != ErrAuthentication {
+				t.Fatalf("expected ErrAuthentication, got: %v", err)
+			}
+		}},
+		{"locked", 403, ErrCodeLocked, func(t *testing.T, err error) {
+			if err != ErrSignerLocked {
+				t.Fatalf("expected ErrSignerLocked, got: %v", err)
+			}
+		}},
+		{"client", 403, ErrCodeForbidden, func(t *testing.T, err error) {
+			if errors.Is(err, ErrSigningRejected) || errors.Is(err, ErrSignerLocked) {
+				t.Fatalf("forbidden misclassified as a sentinel: %v", err)
+			}
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Code != ErrCodeForbidden || apiErr.StatusCode != 403 {
+				t.Fatalf("expected a forbidden *APIError, got: %v", err)
+			}
+		}},
+		{"unavailable", 503, ErrCodeUnavailable, func(t *testing.T, err error) {
+			if err != ErrSignerUnavailable {
+				t.Fatalf("expected ErrSignerUnavailable, got: %v", err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+				if tc.code == "" {
+					w.WriteHeader(tc.status)
+					return
+				}
+				writeCodedError(w, tc.status, tc.code, "refused")
+			})
+			defer server.Close()
+			cosigners, err := client.ListCosigners()
+			if cosigners != nil {
+				t.Fatalf("cosigners = %+v, want nil", cosigners)
+			}
+			tc.check(t, err)
+		})
 	}
 }
 
@@ -1141,7 +1384,7 @@ func TestGenerateKey_AuthError(t *testing.T) {
 	})
 	defer server.Close()
 
-	_, err := client.GenerateKey("native.ed25519", nil)
+	_, err := client.GenerateKey("native.ed25519", nil, "")
 	if err != ErrAuthentication {
 		t.Fatalf("expected ErrAuthentication, got: %v", err)
 	}
@@ -1153,7 +1396,7 @@ func TestGenerateKey_Locked(t *testing.T) {
 	})
 	defer server.Close()
 
-	_, err := client.GenerateKey("native.ed25519", nil)
+	_, err := client.GenerateKey("native.ed25519", nil, "")
 	if err != ErrSignerLocked {
 		t.Fatalf("expected ErrSignerLocked, got: %v", err)
 	}
@@ -1192,7 +1435,7 @@ func TestGenerateKeyRefusesAnAnswerWithNoAddress(t *testing.T) {
 				w.Write([]byte(tc.body))
 			})
 			defer server.Close()
-			if result, err := client.GenerateKey("native.ed25519", nil); err == nil || err.Error() != tc.want {
+			if result, err := client.GenerateKey("native.ed25519", nil, ""); err == nil || err.Error() != tc.want {
 				t.Fatalf("GenerateKey() = %+v, %v; want %q", result, err, tc.want)
 			}
 		})

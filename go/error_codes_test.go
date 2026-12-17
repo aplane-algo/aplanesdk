@@ -57,7 +57,7 @@ func TestGenerateKey_ForbiddenCodeIsNotLocked(t *testing.T) {
 	})
 	defer server.Close()
 
-	_, err := client.GenerateKey("native.ed25519", nil)
+	_, err := client.GenerateKey("native.ed25519", nil, "")
 	if err == ErrSignerLocked {
 		t.Fatal("403 with forbidden code misclassified as locked")
 	}
@@ -130,6 +130,38 @@ func TestRekeyTargetNotValidCodeIsKeptOnAPIError(t *testing.T) {
 			GroupBytesHex: []string{"5458aa"},
 			Targets:       []ComponentTarget{{TargetIndex: 0, Kind: ComponentTargetKindCosigner}},
 		})
+		check(t, err)
+	})
+}
+
+// label_in_use is a 409 the SDK knows by its code, from a generation and from
+// its preparation alike. It is returned as an *APIError that keeps the code,
+// so a caller can list the keys before choosing another label.
+func TestLabelInUseCodeIsKeptOnAPIError(t *testing.T) {
+	const message = `label "treasury" is in use by another aplane key`
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		writeCodedError(w, http.StatusConflict, ErrCodeLabelInUse, message)
+	}
+	check := func(t *testing.T, err error) {
+		t.Helper()
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("expected *APIError, got: %v", err)
+		}
+		if apiErr.Code != ErrCodeLabelInUse || apiErr.StatusCode != http.StatusConflict || apiErr.Message != message {
+			t.Fatalf("APIError = %+v, want label_in_use 409 with the signer's message", apiErr)
+		}
+	}
+	t.Run("generate", func(t *testing.T) {
+		client, server := newTestClient(handler)
+		defer server.Close()
+		_, err := client.GenerateKey("native.ed25519", nil, "treasury")
+		check(t, err)
+	})
+	t.Run("prepare", func(t *testing.T) {
+		client, server := newTestClient(handler)
+		defer server.Close()
+		_, err := client.PrepareGenerateKey("native.ed25519", nil, "treasury")
 		check(t, err)
 	})
 }
@@ -222,7 +254,7 @@ func TestForbiddenWithoutCodeIsGenericAPIError(t *testing.T) {
 		t.Run("generate/"+body, func(t *testing.T) {
 			client, server := newTestClient(handler)
 			defer server.Close()
-			_, err := client.GenerateKey("native.ed25519", nil)
+			_, err := client.GenerateKey("native.ed25519", nil, "")
 			requireUncodedAPIError(t, err, http.StatusForbidden)
 		})
 		t.Run("sign/"+body, func(t *testing.T) {

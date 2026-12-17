@@ -5,7 +5,8 @@
       "public_key_hex": "00112233445566778899aabbccddeeff",
       "key_type": "native.ed25519",
       "authorization_kind": "ed25519",
-      "valid_rekey_target": true
+      "valid_rekey_target": true,
+      "generated_by": "system:product-admin"
     },
     {
       "address": "GENERICADDR00000000000000000000000000000000000000000000",
@@ -36,7 +37,9 @@
           "description": "Optional memo argument"
         }
       ],
-      "valid_rekey_target": false
+      "valid_rekey_target": false,
+      "label": "treasury-timelock",
+      "generated_by": "agent:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000"
     },
     {
       "address": "FALCON1024ADDR0000000000000000000000000000000000000000000",

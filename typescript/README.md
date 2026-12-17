@@ -251,6 +251,9 @@ Returns list of `KeyInfo`:
 - `validRekeyTarget`: whether an aplane key of this type may be the signing
   authority an account is rekeyed to, its own account included. On a key
   record it is the value the key recorded when it was created.
+- `label`: the label the key was given at generation, absent when it has none
+- `generatedBy`: the principal ID that generated or imported the key, such as
+  `agent:SHA256:...` or `system:product-admin`; absent when not recorded
 
 **Discovering required arguments for generic LogicSigs:**
 
@@ -475,8 +478,9 @@ Failures:
 | `CosignerDiscoveryError` | The SDK could not route a cosigned account's witness key to exactly one cosigner endpoint of `endpoints.yaml`. Nothing was signed that needed the cosigner. | Read the reason: it names every cosigner endpoint and its state. |
 
 Every 200 answer from the signer is read as the Go SDK reads it, against the
-answer's declared shape: `/status`, `/keys`, `/keytypes`, `/plan`,
-`/admin/generate`, `/sign/cancel` and `DELETE /admin/keys` as much as the
+answer's declared shape: `/status`, `/keys`, `/keytypes`, `/cosigners`,
+`/plan`, `/admin/generate`, `/admin/generate/prepare`, `/sign/cancel` and
+`DELETE /admin/keys` as much as the
 signing answers. It is exactly one JSON object; null means zero at every
 depth, so a field left out or null, in the answer or in any object nested in
 it, takes its zero value (a field the Go SDK keeps as a pointer, such as a

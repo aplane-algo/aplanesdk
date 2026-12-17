@@ -34,6 +34,7 @@ from aplanesdk.signer import (
     ERR_CODE_ROTATING_STAGE_CHANGED,
     ERR_CODE_ROTATING_WINDOW_NOT_CURRENT,
     ERR_CODE_REKEY_TARGET_NOT_VALID,
+    ERR_CODE_LABEL_IN_USE,
     ERR_CODE_LOCKED,
     ERR_CODE_NOT_FOUND,
     ERR_CODE_UNAUTHORIZED,
@@ -113,6 +114,7 @@ def sdk_error_codes() -> list[str]:
         ERR_CODE_ROTATING_STAGE_CHANGED,
         ERR_CODE_ROTATING_WINDOW_NOT_CURRENT,
         ERR_CODE_REKEY_TARGET_NOT_VALID,
+        ERR_CODE_LABEL_IN_USE,
     ]
 
 
@@ -223,6 +225,12 @@ def test_list_keys_maps_generic_lsig_metadata():
     assert generic.signing_args[0].required is True
     assert generic.signing_args[0].byte_length == 32
     assert [key.valid_rekey_target for key in keys] == [True, False, True]
+    assert [key.label for key in keys] == ["", "treasury-timelock", ""]
+    assert [key.generated_by for key in keys] == [
+        "system:product-admin",
+        "agent:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000",
+        "",
+    ]
 
 
 def test_list_keys_maps_authorization_kind_for_native_pq_and_witness():
@@ -363,6 +371,7 @@ def test_status_fixture_maps_metadata():
     status = StatusResponse(**data)
 
     assert status.node_role == "signer"
+    assert status.role == "agent"
     assert status.build_version.startswith("v0.30.0 ")
     assert status.state == "unlocked"
     assert status.signer_locked is False
@@ -496,6 +505,86 @@ def test_generate_key_maps_admin_generate_response():
     assert generated.parameters is not None
     assert generated.parameters["unlock_round"] == "123456"
     assert generated.warnings == ["example.generic-policy.v1 is deprecated."]
+
+
+def test_get_status_maps_the_caller_role():
+    client = make_client()
+    resp = mock_response(200, fixture("status_response_ready.json"))
+
+    with patch.object(client.session, "get", return_value=resp):
+        status = client.get_status()
+
+    assert status.role == "agent"
+
+
+def test_generate_and_prepare_send_the_admin_generate_request_fixture():
+    request = fixture("admin_generate_request_generic.json")
+    client = make_client()
+    answers = [
+        mock_response(200, fixture("admin_generate_response_generic.json")),
+        mock_response(200, fixture("admin_generate_prepare_response_plain_host.json")),
+    ]
+
+    with patch.object(client.session, "post", side_effect=answers) as post:
+        client.generate_key(request["key_type"], request["parameters"], request["label"])
+        client.prepare_generate_key(request["key_type"], request["parameters"], request["label"])
+
+    generate, prepare = post.call_args_list
+    assert generate.args[0] == "http://localhost:11270/admin/generate"
+    assert prepare.args[0] == "http://localhost:11270/admin/generate/prepare"
+    assert generate.kwargs["json"] == request
+    assert prepare.kwargs["json"] == request
+
+
+def test_prepare_generate_key_maps_admin_generate_prepare_response():
+    wire = fixture("admin_generate_prepare_response_plain_host.json")
+    client = make_client()
+    resp = mock_response(200, wire)
+
+    with patch.object(client.session, "post", return_value=resp):
+        preparation = client.prepare_generate_key(
+            "aplane.falcon1024.v1",
+            {"cosigner": "cosigner:falcon1024:EXAMPLE", "rekey_authority": "spending_key"},
+        )
+
+    assert preparation.key_type == "aplane.falcon1024.v1"
+    assert preparation.parameters == wire["parameters"]
+    assert preparation.host is not None
+    assert preparation.host.contract == aplanesdk.HOST_CONTRACT_PLAIN1
+    assert preparation.host.rekey == "spending_key"
+    assert preparation.host.bounds is None
+    assert len(preparation.host.argument_layout) == 2
+    # A preparation names its cosigner by Witness Key ID: the account and its
+    # program do not exist yet.
+    cosigner = preparation.host.cosigner
+    assert cosigner is not None
+    assert cosigner.component_key_type == aplanesdk.KEY_TYPE_WITNESS_FALCON1024
+    assert cosigner.component_key_id == "cosigner:falcon1024:EXAMPLE"
+    assert cosigner.public_key_hex == ""
+    assert cosigner.required_on == ["spend", "spending_rekey"]
+    assert preparation.warnings == wire["warnings"]
+    assert not hasattr(preparation, "address")
+
+
+def test_list_cosigners_maps_cosigners_response():
+    client = make_client()
+    resp = mock_response(200, fixture("cosigners_response.json"))
+
+    with patch.object(client.session, "get", return_value=resp):
+        cosigners = client.list_cosigners()
+
+    assert cosigners == [
+        aplanesdk.CosignerReference(
+            name="corridor-cosigner",
+            component_key_type=aplanesdk.KEY_TYPE_WITNESS_FALCON1024,
+            component_key_id="cosigner:falcon1024:EXAMPLE",
+        ),
+        aplanesdk.CosignerReference(
+            name="lab-ed25519",
+            component_key_type=aplanesdk.KEY_TYPE_WITNESS_ED25519,
+            component_key_id="cosigner:ed25519:EXAMPLE",
+        ),
+    ]
 
 
 def test_generate_key_maps_component_response():

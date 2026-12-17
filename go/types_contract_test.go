@@ -169,6 +169,8 @@ func TestGoSDKContractFixturesRoundTrip(t *testing.T) {
 		{"admin_generate_request_generic.json", assertSDKContractRoundTrip[generateRequest]},
 		{"admin_generate_response_generic.json", assertSDKContractRoundTrip[GenerateResult]},
 		{"admin_generate_response_component.json", assertSDKContractRoundTrip[GenerateResult]},
+		{"admin_generate_prepare_response_plain_host.json", assertSDKContractRoundTrip[GeneratePreparation]},
+		{"cosigners_response.json", assertSDKContractRoundTrip[cosignersResponse]},
 		{"admin_delete_response_success.json", assertSDKContractRoundTrip[deleteKeyResponse]},
 		{"cancel_sign_request.json", assertSDKContractRoundTrip[CancelSignRequest]},
 		{"cancel_sign_response_not_found.json", assertSDKContractRoundTrip[CancelSignResponse]},
@@ -393,6 +395,9 @@ func TestGoSDKContractStatusMetadata(t *testing.T) {
 	if resp.NodeRole != "signer" {
 		t.Fatalf("NodeRole = %q, want signer", resp.NodeRole)
 	}
+	if resp.Role != "agent" {
+		t.Fatalf("Role = %q, want agent", resp.Role)
+	}
 	if !strings.Contains(resp.BuildVersion, "v0.30.0") {
 		t.Fatalf("BuildVersion = %q, want v0.30.0 fixture", resp.BuildVersion)
 	}
@@ -534,6 +539,67 @@ func TestGoSDKContractKeyAuthorizationKind(t *testing.T) {
 	}
 }
 
+// A key's label and the principal that generated it are read from /keys,
+// and left out they are empty.
+func TestGoSDKContractKeyLabelAndGeneratedBy(t *testing.T) {
+	var generic KeysResponse
+	readContractMetadata(t, "keys_response_generic.json", &generic)
+	want := []struct{ label, generatedBy string }{
+		{"", "system:product-admin"},
+		{"treasury-timelock", "agent:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000"},
+		{"", ""},
+	}
+	if len(generic.Keys) != len(want) {
+		t.Fatalf("generic keys = %d, want %d", len(generic.Keys), len(want))
+	}
+	for i, w := range want {
+		if got := generic.Keys[i]; got.Label != w.label || got.GeneratedBy != w.generatedBy {
+			t.Fatalf("key %d label, generated_by = %q, %q; want %q, %q", i, got.Label, got.GeneratedBy, w.label, w.generatedBy)
+		}
+	}
+}
+
+func TestGoSDKContractGenerateRequestLabel(t *testing.T) {
+	var request generateRequest
+	readContractMetadata(t, "admin_generate_request_generic.json", &request)
+	if request.Label != "treasury-timelock" || request.KeyType != "example.generic-policy.v1" {
+		t.Fatalf("generate request = %+v, want label treasury-timelock", request)
+	}
+}
+
+// A preparation names its cosigner by Witness Key ID and has no address or
+// public key: the account does not exist yet.
+func TestGoSDKContractGeneratePreparation(t *testing.T) {
+	var preparation GeneratePreparation
+	readContractMetadata(t, "admin_generate_prepare_response_plain_host.json", &preparation)
+	if preparation.KeyType != "aplane.falcon1024.v1" || preparation.Parameters["rekey_authority"] != "spending_key" {
+		t.Fatalf("preparation = %+v", preparation)
+	}
+	host := preparation.Host
+	if host == nil || host.Contract != HostContractPlain1 || host.Bounds != nil || host.Cosigner == nil {
+		t.Fatalf("preparation host = %+v", host)
+	}
+	if host.Cosigner.ComponentKeyID != "cosigner:falcon1024:EXAMPLE" || host.Cosigner.PublicKeyHex != "" ||
+		host.Cosigner.ComponentKeyType != KeyTypeWitnessFalcon1024 {
+		t.Fatalf("preparation cosigner = %+v", host.Cosigner)
+	}
+	if len(preparation.Warnings) != 1 {
+		t.Fatalf("preparation warnings = %q, want one", preparation.Warnings)
+	}
+}
+
+func TestGoSDKContractCosigners(t *testing.T) {
+	var resp cosignersResponse
+	readContractMetadata(t, "cosigners_response.json", &resp)
+	want := []CosignerReference{
+		{Name: "corridor-cosigner", ComponentKeyType: KeyTypeWitnessFalcon1024, ComponentKeyID: "cosigner:falcon1024:EXAMPLE"},
+		{Name: "lab-ed25519", ComponentKeyType: KeyTypeWitnessEd25519, ComponentKeyID: "cosigner:ed25519:EXAMPLE"},
+	}
+	if !reflect.DeepEqual(resp.Cosigners, want) {
+		t.Fatalf("cosigners = %+v, want %+v", resp.Cosigners, want)
+	}
+}
+
 func TestGoSDKMapsTemplateProvenanceFields(t *testing.T) {
 	raw := []byte(`{
 		"keys": [{
@@ -647,6 +713,7 @@ func signerAPIErrorCodes(t *testing.T) []string {
 		ErrCodeRotatingStageChanged,
 		ErrCodeRotatingWindowNotCurrent,
 		ErrCodeRekeyTargetNotValid,
+		ErrCodeLabelInUse,
 	}
 }
 

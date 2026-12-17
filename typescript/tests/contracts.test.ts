@@ -231,6 +231,12 @@ describe("signer API contract fixtures", () => {
     assert.equal(keys[1].signingArgs?.[0].required, true);
     assert.equal(keys[1].signingArgs?.[0].byteLength, 32);
     assert.deepEqual(keys.map((key) => key.validRekeyTarget), [true, false, true]);
+    assert.deepEqual(keys.map((key) => key.label), [undefined, "treasury-timelock", undefined]);
+    assert.deepEqual(keys.map((key) => key.generatedBy), [
+      "system:product-admin",
+      "agent:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000",
+      undefined,
+    ]);
   });
 
   it("maps /keytypes wire fields to public KeyTypeInfo fields", async () => {
@@ -345,6 +351,7 @@ describe("signer API contract fixtures", () => {
     const status = await client.getStatus();
 
     assert.equal(status.nodeRole, "signer");
+    assert.equal(status.role, "agent");
     assert.match(status.buildVersion || "", /^v0\.30\.0 /);
     assert.equal(status.state, "unlocked");
     assert.equal(status.signerLocked, false);
@@ -507,6 +514,79 @@ describe("signer API contract fixtures", () => {
     assert.equal(generated.keyType, "example.generic-policy.v1");
     assert.equal(generated.parameters?.unlock_round, "123456");
     assert.deepEqual(generated.warnings, ["example.generic-policy.v1 is deprecated."]);
+  });
+
+  it("sends the /admin/generate and /admin/generate/prepare request fixture", async () => {
+    const request = fixture("admin_generate_request_generic.json");
+    mockFetch.mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => fixture("admin_generate_response_generic.json"),
+    });
+    mockFetch.mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => fixture("admin_generate_prepare_response_plain_host.json"),
+    });
+
+    const client = new SignerClient("http://localhost:11270");
+    await client.generateKey(request.key_type, request.parameters, request.label);
+    await client.prepareGenerateKey(request.key_type, request.parameters, request.label);
+
+    const [generate, prepare] = mockFetch.mock.calls;
+    assert.equal(generate[0], "http://localhost:11270/admin/generate");
+    assert.equal(prepare[0], "http://localhost:11270/admin/generate/prepare");
+    assert.deepEqual(JSON.parse(generate[1].body), request);
+    assert.deepEqual(JSON.parse(prepare[1].body), request);
+  });
+
+  it("maps /admin/generate/prepare response fields", async () => {
+    const wire = fixture("admin_generate_prepare_response_plain_host.json");
+    mockFetch.mockResolvedValueOnce({ status: 200, ok: true, json: async () => wire });
+
+    const client = new SignerClient("http://localhost:11270");
+    const preparation = await client.prepareGenerateKey("aplane.falcon1024.v1", {
+      cosigner: "cosigner:falcon1024:EXAMPLE",
+      rekey_authority: "spending_key",
+    });
+
+    assert.equal(preparation.keyType, "aplane.falcon1024.v1");
+    assert.deepEqual(preparation.parameters, wire.parameters);
+    assert.equal(preparation.host?.contract, "plain1");
+    assert.equal(preparation.host?.rekey, "spending_key");
+    assert.equal(preparation.host?.bounds, undefined);
+    assert.equal(preparation.host?.argumentLayout.length, 2);
+    // A preparation names its cosigner by Witness Key ID: the account and
+    // its program do not exist yet.
+    assert.equal(preparation.host?.cosigner?.componentKeyType, "aplane.witness-falcon1024.v1");
+    assert.equal(preparation.host?.cosigner?.componentKeyId, "cosigner:falcon1024:EXAMPLE");
+    assert.equal(preparation.host?.cosigner?.publicKeyHex, undefined);
+    assert.deepEqual(preparation.host?.cosigner?.requiredOn, ["spend", "spending_rekey"]);
+    assert.deepEqual(preparation.warnings, wire.warnings);
+    assert.equal("address" in preparation, false);
+  });
+
+  it("maps /cosigners response fields", async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => fixture("cosigners_response.json"),
+    });
+
+    const cosigners = await new SignerClient("http://localhost:11270").listCosigners();
+
+    assert.deepEqual(cosigners, [
+      {
+        name: "corridor-cosigner",
+        componentKeyType: "aplane.witness-falcon1024.v1",
+        componentKeyId: "cosigner:falcon1024:EXAMPLE",
+      },
+      {
+        name: "lab-ed25519",
+        componentKeyType: "aplane.witness-ed25519.v1",
+        componentKeyId: "cosigner:ed25519:EXAMPLE",
+      },
+    ]);
   });
 
   it("maps /admin/generate component response fields", async () => {

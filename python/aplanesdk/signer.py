@@ -227,6 +227,10 @@ ERR_CODE_ROTATING_WINDOW_NOT_CURRENT = "rotating_window_not_current"
 # key this signer holds that is not a valid rekey target (valid_rekey_target
 # false). Nothing was signed.
 ERR_CODE_REKEY_TARGET_NOT_VALID = "rekey_target_not_valid"
+# 409: a generation, or its preparation, gave a label another aplane key on the
+# node holds. A generation whose answer was lost may hold it, so list the keys
+# before choosing another label.
+ERR_CODE_LABEL_IN_USE = "label_in_use"
 
 
 class SignerError(Exception):
@@ -1090,6 +1094,7 @@ _ROTATING_ACCOUNT_STATUS_SHAPE: Dict[str, Any] = {
 }
 _STATUS_RESPONSE_SHAPE: Dict[str, Any] = {
     "node_role": "str",
+    "role": "str",
     "build_version": "str",
     "state": "str",
     "signer_locked": "bool",
@@ -1161,6 +1166,8 @@ _KEY_INFO_SHAPE: Dict[str, Any] = {
     "template_provenance_status": "str",
     "template_provenance_note": "str",
     "valid_rekey_target": "bool",
+    "label": "str",
+    "generated_by": "str",
 }
 _KEYS_RESPONSE_SHAPE: Dict[str, Any] = {
     "keys": ("list", _KEY_INFO_SHAPE),
@@ -1225,6 +1232,18 @@ _GENERATE_RESULT_SHAPE: Dict[str, Any] = {
     "is_witness_key": "bool",
     "parameters": "str_map",
     "warnings": "strs",
+}
+_GENERATE_PREPARATION_SHAPE: Dict[str, Any] = {
+    "key_type": "str",
+    "parameters": "str_map",
+    "host": _HOST_SHAPE,
+    "warnings": "strs",
+}
+_COSIGNERS_RESPONSE_SHAPE: Dict[str, Any] = {
+    "cosigners": (
+        "list",
+        {"name": "str", "component_key_type": "str", "component_key_id": "str"},
+    ),
 }
 _CANCEL_SIGN_RESPONSE_SHAPE: Dict[str, Any] = {
     "state": "str",
@@ -1441,6 +1460,13 @@ class KeyInfo:
     # A rekey to it when it is false is refused with
     # ERR_CODE_REKEY_TARGET_NOT_VALID. False when the signer does not report it.
     valid_rekey_target: bool = False
+    # The label the key was given at generation, empty when it has none. A
+    # label locates a key; only its address identifies it.
+    label: str = ""
+    # The principal ID that generated or imported the key, such as
+    # "agent:SHA256:...", "client:SHA256:..." or "system:product-admin". Empty
+    # for a key written before keys recorded it.
+    generated_by: str = ""
 
 
 @dataclass
@@ -1678,6 +1704,9 @@ class StatusResponse:
     build_version: str = ""
     approval_wait_seconds: int = 0
     node_role: str = ""
+    # The caller's role, the role its SSH key is enrolled in: "client" or
+    # "agent".
+    role: str = ""
     warnings: List[str] = field(default_factory=list)
     # Informational lines that need no action, such as a rotating account's
     # release still in flight.
@@ -2135,6 +2164,39 @@ class GenerateResult:
     # key type or spends with no bounds or cosigner. The account exists
     # either way.
     warnings: List[str] = field(default_factory=list)
+
+
+@dataclass
+class GeneratePreparation:
+    """Result of preparing a key generation: the account a generation with
+    the same arguments would create, resolved and checked as the generation
+    is, with nothing created. It has no address, which depends on a spending
+    key that does not exist yet, and it grants nothing: the generation
+    repeats every check."""
+
+    key_type: str
+    # The normalized creation parameters, with a cosigner named by its Witness
+    # Key ID resolved to the reference's public key.
+    parameters: Optional[Dict[str, str]] = None
+    # The account's host contract, None for a key type without one. Its
+    # cosigner's component_key_id is the Witness Key ID; fields set only from
+    # the final program, such as the cosigner's public_key_hex, are empty.
+    host: Optional[HostInfo] = None
+    # The signer's advice about the account, as GenerateResult carries it.
+    warnings: List[str] = field(default_factory=list)
+
+
+@dataclass
+class CosignerReference:
+    """A cosigner reference the operator imported: a name for a cosigner's
+    witness key. A generation names a cosigner by its component_key_id, the
+    Witness Key ID, in the "cosigner" parameter; an agent's generation must."""
+
+    name: str
+    component_key_type: str
+    # The Witness Key ID, as HostCosignerInfo carries it for an account that
+    # embeds the key.
+    component_key_id: str
 
 
 _NETWORK_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -3538,6 +3600,19 @@ def _parse_runtime_args(items: Any) -> Optional[List[RuntimeArg]]:
     if not items:
         return None
     return [_parse_runtime_arg(item) for item in items]
+
+
+def _generate_request_body(
+    key_type: str, parameters: Optional[Dict[str, str]], label: Optional[str]
+) -> Dict[str, Any]:
+    """The body of /admin/generate and of /admin/generate/prepare, which take
+    the same one."""
+    body: Dict[str, Any] = {"key_type": key_type}
+    if parameters:
+        body["parameters"] = parameters
+    if label:
+        body["label"] = label
+    return body
 
 
 def _parse_host(data: Any) -> Optional[HostInfo]:
@@ -5509,6 +5584,7 @@ class SignerClient:
         data = _read_answer(resp, _STATUS_RESPONSE_SHAPE, "status")
         status = StatusResponse(
             node_role=data["node_role"],
+            role=data["role"],
             state=data["state"],
             signer_locked=data["signer_locked"],
             key_count=data["key_count"],
@@ -5623,6 +5699,8 @@ class SignerClient:
                 template_provenance_status=k.get("template_provenance_status", ""),
                 template_provenance_note=k.get("template_provenance_note", ""),
                 valid_rekey_target=k.get("valid_rekey_target", False),
+                label=k.get("label", ""),
+                generated_by=k.get("generated_by", ""),
             )
             for k in data["keys"]
         ]
@@ -6651,8 +6729,101 @@ class SignerClient:
 
         return result
 
+    def list_cosigners(self) -> List[CosignerReference]:
+        """
+        List every cosigner reference the operator imported, whether or not
+        an account uses it. A generation names one by its component_key_id in
+        the "cosigner" parameter. Only an agent may list them: a client's
+        request is refused with a SignerError whose code is
+        ERR_CODE_FORBIDDEN.
+
+        Returns:
+            List of CosignerReference
+        """
+        try:
+            resp = self.session.get(
+                f"{self.base_url}/cosigners", timeout=self._timeout_for(INVENTORY_TIMEOUT)
+            )
+        except requests.RequestException as e:
+            raise _connection_error(e)
+
+        if resp.status_code == 401:
+            raise AuthenticationError("Not authenticated: connect through an enrolled SSH key")
+
+        if resp.status_code == 403:
+            raise self._forbidden_locked_error(resp)
+
+        if resp.status_code != 200:
+            raise self._signer_http_error(
+                resp,
+                f"Failed to list cosigners: HTTP {resp.status_code}",
+            )
+
+        data = _read_answer(resp, _COSIGNERS_RESPONSE_SHAPE, "cosigners")
+        return [
+            CosignerReference(
+                name=item["name"],
+                component_key_type=item["component_key_type"],
+                component_key_id=item["component_key_id"],
+            )
+            for item in data["cosigners"]
+        ]
+
+    def prepare_generate_key(
+        self,
+        key_type: str,
+        parameters: Optional[Dict[str, str]] = None,
+        label: Optional[str] = None,
+    ) -> GeneratePreparation:
+        """
+        Ask the signer what generate_key with the same arguments would create,
+        judged by the same rules, and create nothing. The answer has no
+        address, and grants nothing: the generation repeats every check.
+
+        Args:
+            key_type: Type of key to generate (e.g., "native.ed25519", "aplane.falcon1024.v1")
+            parameters: Optional creation parameters (type-specific)
+            label: Optional label for the key, unique on the node
+
+        Returns:
+            GeneratePreparation with key_type, parameters, host and warnings
+        """
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/admin/generate/prepare",
+                json=_generate_request_body(key_type, parameters, label),
+                timeout=self._timeout_for(MUTATION_TIMEOUT),
+            )
+        except requests.RequestException as e:
+            raise _connection_error(e)
+
+        if resp.status_code == 401:
+            raise AuthenticationError("Not authenticated: connect through an enrolled SSH key")
+
+        if resp.status_code == 403:
+            raise self._forbidden_locked_error(resp)
+
+        if resp.status_code == 400:
+            raise self._signer_http_error(resp, "Bad request")
+
+        if resp.status_code != 200:
+            raise self._signer_http_error(
+                resp, f"Key generation preparation failed: HTTP {resp.status_code}"
+            )
+
+        data = _read_answer(resp, _GENERATE_PREPARATION_SHAPE, "key generation preparation")
+        return GeneratePreparation(
+            key_type=data["key_type"],
+            parameters=data["parameters"] or None,
+            host=_parse_host(data["host"]),
+            warnings=list(data["warnings"]),
+        )
+
     def generate_key(
-        self, key_type: str, parameters: Optional[Dict[str, str]] = None
+        self,
+        key_type: str,
+        parameters: Optional[Dict[str, str]] = None,
+        label: Optional[str] = None,
     ) -> GenerateResult:
         """
         Generate a new key on the signer.
@@ -6660,18 +6831,17 @@ class SignerClient:
         Args:
             key_type: Type of key to generate (e.g., "native.ed25519", "aplane.falcon1024.v1")
             parameters: Optional creation parameters (type-specific)
+            label: Optional label recorded on the key, unique on the node: one
+                another aplane key holds is refused with ERR_CODE_LABEL_IN_USE.
+                An agent's generation must give one.
 
         Returns:
             GenerateResult with address, key_type, and parameters
         """
-        body: Dict[str, Any] = {"key_type": key_type}
-        if parameters:
-            body["parameters"] = parameters
-
         try:
             resp = self.session.post(
                 f"{self.base_url}/admin/generate",
-                json=body,
+                json=_generate_request_body(key_type, parameters, label),
                 timeout=self._timeout_for(MUTATION_TIMEOUT),
             )
         except requests.RequestException as e:

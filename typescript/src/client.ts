@@ -40,6 +40,8 @@ import type {
   KeyTypeInfo,
   CreationParam,
   GenerateResult,
+  GeneratePreparation,
+  CosignerReference,
   PlanGroupResponse,
   RuntimeArg,
   MutationReport,
@@ -170,8 +172,10 @@ import {
   ASSEMBLY_ANSWER,
   CANCEL_ANSWER,
   COMPONENT_ANSWER,
+  COSIGNERS_ANSWER,
   DELETE_KEY_ANSWER,
   GENERATE_ANSWER,
+  GENERATE_PREPARE_ANSWER,
   GROUP_SIGN_ANSWER,
   KEYS_ANSWER,
   KEYTYPES_ANSWER,
@@ -1151,6 +1155,22 @@ export function boundedFeeCeiling(info: HostInfo): number | undefined {
         `host contract "${info.contract}" is not supported by this SDK; upgrade it`,
       );
   }
+}
+
+/** The body of /admin/generate and of /admin/generate/prepare, which take the same one. */
+function generateRequestBody(
+  keyType: string,
+  parameters: Record<string, string> | undefined,
+  label: string | undefined,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = { key_type: keyType };
+  if (parameters) {
+    body.parameters = parameters;
+  }
+  if (label) {
+    body.label = label;
+  }
+  return body;
 }
 
 function mapHost(raw: any): HostInfo | undefined {
@@ -3024,6 +3044,7 @@ export class SignerClient {
     const data = await readSignerAnswer<Record<string, any>>(response, STATUS_ANSWER);
     const status: StatusResponse = {
       nodeRole: data.node_role || undefined,
+      role: data.role || undefined,
       buildVersion: data.build_version || undefined,
       state: data.state,
       signerLocked: data.signer_locked,
@@ -3129,6 +3150,8 @@ export class SignerClient {
         templateProvenanceStatus: raw.template_provenance_status || undefined,
         templateProvenanceNote: raw.template_provenance_note || undefined,
         validRekeyTarget: raw.valid_rekey_target,
+        label: raw.label || undefined,
+        generatedBy: raw.generated_by || undefined,
       };
       keys.push(keyInfo);
       // One record per address. Should the signer list an address twice, the
@@ -4108,24 +4131,98 @@ export class SignerClient {
   }
 
   /**
+   * List every cosigner reference the operator imported, whether or not an
+   * account uses it. A generation names one by its componentKeyId in the
+   * "cosigner" parameter. Only an agent may list them: a client's request is
+   * refused with a SignerError whose code is `ErrorCodes.Forbidden`.
+   *
+   * @returns List of CosignerReference
+   */
+  async listCosigners(): Promise<CosignerReference[]> {
+    const response = await this.fetch("/cosigners", {
+      method: "GET",
+      timeout: this.timeoutFor(INVENTORY_TIMEOUT),
+    });
+
+    if (response.status === 401) {
+      throw new AuthenticationError();
+    }
+    if (response.status === 403) {
+      throw await this.forbiddenLockedError(response);
+    }
+    if (response.status !== 200) {
+      throw await this.signerHTTPError(response, `Failed to list cosigners: HTTP ${response.status}`);
+    }
+
+    const data = await readSignerAnswer<{ cosigners?: Record<string, any>[] }>(response, COSIGNERS_ANSWER);
+    return (data.cosigners ?? []).map((cosigner) => ({
+      name: cosigner.name,
+      componentKeyType: cosigner.component_key_type,
+      componentKeyId: cosigner.component_key_id,
+    }));
+  }
+
+  /**
+   * Ask the signer what generateKey with the same arguments would create,
+   * judged by the same rules, and create nothing. The answer has no address,
+   * and grants nothing: the generation repeats every check.
+   *
+   * @param keyType - Type of key to generate (e.g., "native.ed25519", "aplane.falcon1024.v1")
+   * @param parameters - Optional creation parameters (type-specific)
+   * @param label - Optional label for the key, unique on the node
+   * @returns GeneratePreparation with keyType, parameters, host and warnings
+   */
+  async prepareGenerateKey(
+    keyType: string,
+    parameters?: Record<string, string>,
+    label?: string
+  ): Promise<GeneratePreparation> {
+    const response = await this.fetch("/admin/generate/prepare", {
+      method: "POST",
+      body: JSON.stringify(generateRequestBody(keyType, parameters, label)),
+      timeout: this.timeoutFor(MUTATION_TIMEOUT),
+    });
+
+    if (response.status === 401) {
+      throw new AuthenticationError();
+    }
+    if (response.status === 403) {
+      throw await this.forbiddenLockedError(response);
+    }
+    if (response.status === 400) {
+      throw await this.signerHTTPError(response, "Bad request");
+    }
+    if (response.status !== 200) {
+      throw await this.signerHTTPError(response, `Key generation preparation failed: HTTP ${response.status}`);
+    }
+
+    const data = await readSignerAnswer<Record<string, any>>(response, GENERATE_PREPARE_ANSWER);
+    return {
+      keyType: data.key_type,
+      parameters: data.parameters,
+      host: mapHost(data.host),
+      warnings: data.warnings,
+    };
+  }
+
+  /**
    * Generate a new key on the signer.
    *
    * @param keyType - Type of key to generate (e.g., "native.ed25519", "aplane.falcon1024.v1")
    * @param parameters - Optional creation parameters (type-specific)
+   * @param label - Optional label recorded on the key, unique on the node: one
+   *   another aplane key holds is refused with `ErrorCodes.LabelInUse`. An
+   *   agent's generation must give one.
    * @returns GenerateResult with address, keyType, and parameters
    */
   async generateKey(
     keyType: string,
-    parameters?: Record<string, string>
+    parameters?: Record<string, string>,
+    label?: string
   ): Promise<GenerateResult> {
-    const body: any = { key_type: keyType };
-    if (parameters) {
-      body.parameters = parameters;
-    }
-
     const response = await this.fetch("/admin/generate", {
       method: "POST",
-      body: JSON.stringify(body),
+      body: JSON.stringify(generateRequestBody(keyType, parameters, label)),
       timeout: this.timeoutFor(MUTATION_TIMEOUT),
     });
 

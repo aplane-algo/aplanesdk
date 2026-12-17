@@ -125,7 +125,7 @@ func TestIntegrationLiveSignerEd25519Workflow(t *testing.T) {
 		t.Fatalf("key type %q not advertised by signer", keyType)
 	}
 
-	generated, err := client.GenerateKey(keyType, map[string]string{})
+	generated, err := client.GenerateKey(keyType, map[string]string{}, "")
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestIntegrationNativeFalconSigning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get identity before native Falcon generate: %v", err)
 	}
-	generated, err := client.GenerateKey(keyType, map[string]string{})
+	generated, err := client.GenerateKey(keyType, map[string]string{}, "")
 	if err != nil {
 		t.Fatalf("generate native Falcon key: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestIntegrationLogicSigAccountSigning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get identity before LogicSig generate: %v", err)
 	}
-	generated, err := client.GenerateKey(keyType, map[string]string{"rekey_authority": "spending_key"})
+	generated, err := client.GenerateKey(keyType, map[string]string{"rekey_authority": "spending_key"}, "")
 	if err != nil {
 		t.Fatalf("generate LogicSig account: %v", err)
 	}

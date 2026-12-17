@@ -1618,6 +1618,214 @@ describe("SignerClient", () => {
         return true;
       });
     });
+
+    it("sends a label only when given", async () => {
+      for (const label of [undefined, "", "treasury-timelock"]) {
+        mockFetch.mockReset();
+        mockFetch.mockResolvedValueOnce({
+          status: 200,
+          ok: true,
+          json: async () => ({ address: "NEWADDR789", key_type: "native.ed25519" }),
+        });
+
+        await new SignerClient("http://localhost:11270").generateKey("native.ed25519", undefined, label);
+
+        const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+        if (label) {
+          assert.equal(body.label, label);
+        } else {
+          assert.equal("label" in body, false, `label ${JSON.stringify(label)} is not sent`);
+        }
+      }
+    });
+
+    it("keeps label_in_use on a plain SignerError", async () => {
+      const message = 'label "treasury" is in use by another aplane key';
+      mockFetch.mockResolvedValueOnce({
+        status: 409,
+        ok: false,
+        json: async () => ({ error: message, code: ErrorCodes.LabelInUse }),
+      });
+
+      assert.equal(ErrorCodes.LabelInUse, "label_in_use");
+      const client = new SignerClient("http://localhost:11270");
+      await assert.rejects(client.generateKey("native.ed25519", undefined, "treasury"), (error: unknown) => {
+        assert.ok(error instanceof SignerError);
+        assert.ok(!(error instanceof SignerUnavailableError));
+        assert.equal(error.code, ErrorCodes.LabelInUse);
+        assert.equal(error.message, message);
+        return true;
+      });
+    });
+  });
+
+  describe("prepareGenerateKey", () => {
+    it("posts the generation request to /admin/generate/prepare and reads the preparation", async () => {
+      mockFetch.mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        json: async () => ({
+          key_type: "aplane.falcon1024.v1",
+          parameters: { cosigner_public_key: "1122", rekey_authority: "spending_key" },
+          host: {
+            contract: "plain1",
+            rekey: "spending_key",
+            cosigner: {
+              contract: "cosigner2",
+              component_key_type: KEY_TYPE_WITNESS_FALCON1024,
+              component_key_id: "cosigner:falcon1024:EXAMPLE",
+              signature_max_size: 1423,
+              required_on: ["spend"],
+            },
+          },
+          warnings: ["advice"],
+        }),
+      });
+
+      const client = new SignerClient("http://localhost:11270");
+      const preparation = await client.prepareGenerateKey(
+        "aplane.falcon1024.v1",
+        { cosigner: "cosigner:falcon1024:EXAMPLE", rekey_authority: "spending_key" },
+        "treasury",
+      );
+
+      const [url, init] = mockFetch.mock.calls[0];
+      assert.equal(url, "http://localhost:11270/admin/generate/prepare");
+      assert.equal(init.method, "POST");
+      assert.deepEqual(JSON.parse(init.body), {
+        key_type: "aplane.falcon1024.v1",
+        parameters: { cosigner: "cosigner:falcon1024:EXAMPLE", rekey_authority: "spending_key" },
+        label: "treasury",
+      });
+      assert.equal(preparation.keyType, "aplane.falcon1024.v1");
+      assert.equal(preparation.parameters?.cosigner_public_key, "1122");
+      assert.equal(preparation.host?.contract, "plain1");
+      assert.equal(preparation.host?.cosigner?.componentKeyId, "cosigner:falcon1024:EXAMPLE");
+      assert.equal(preparation.host?.cosigner?.publicKeyHex, undefined);
+      assert.deepEqual(preparation.warnings, ["advice"]);
+    });
+
+    it("sends no label when none is given", async () => {
+      mockFetch.mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        json: async () => ({ key_type: "native.ed25519" }),
+      });
+
+      const preparation = await new SignerClient("http://localhost:11270").prepareGenerateKey("native.ed25519");
+
+      assert.deepEqual(JSON.parse(mockFetch.mock.calls[0][1].body), { key_type: "native.ed25519" });
+      assert.equal(preparation.host, undefined);
+    });
+
+    it("keeps the key cache: a preparation creates nothing", async () => {
+      const client = new SignerClient("http://localhost:11270");
+      mockFetch.mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        json: async () => ({ keys: [{ address: fakeAccount(6), key_type: "native.ed25519" }] }),
+      });
+      await client.listKeys(true);
+      mockFetch.mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        json: async () => ({ key_type: "native.ed25519" }),
+      });
+      await client.prepareGenerateKey("native.ed25519");
+
+      const calls = mockFetch.mock.calls.length;
+      assert.deepEqual((await client.listKeys()).map((key) => key.address), [fakeAccount(6)]);
+      assert.equal(mockFetch.mock.calls.length, calls, "listKeys() answers from the cache");
+    });
+
+    it("treats 403 with locked code as locked", async () => {
+      mockFetch.mockResolvedValueOnce({
+        status: 403,
+        ok: false,
+        json: async () => ({ error: "signer is locked", code: "locked" }),
+      });
+      const client = new SignerClient("http://localhost:11270");
+      await assert.rejects(client.prepareGenerateKey("native.ed25519"), (err: unknown) => {
+        assert.ok(err instanceof SignerUnavailableError);
+        assert.equal(err.code, "locked");
+        return true;
+      });
+    });
+
+    it("keeps label_in_use and bad_request on a plain SignerError", async () => {
+      for (const [status, code] of [[409, ErrorCodes.LabelInUse], [400, ErrorCodes.BadRequest]] as const) {
+        mockFetch.mockResolvedValueOnce({
+          status,
+          ok: false,
+          json: async () => ({ error: "refused", code }),
+        });
+        const client = new SignerClient("http://localhost:11270");
+        await assert.rejects(client.prepareGenerateKey("native.ed25519", undefined, "treasury"), (error: unknown) => {
+          assert.ok(error instanceof SignerError);
+          assert.ok(!(error instanceof SignerUnavailableError));
+          assert.equal(error.code, code);
+          return true;
+        });
+      }
+    });
+
+    it("throws AuthenticationError on 401", async () => {
+      mockFetch.mockResolvedValueOnce({ status: 401, ok: false });
+      const client = new SignerClient("http://localhost:11270");
+      await assert.rejects(client.prepareGenerateKey("native.ed25519"), AuthenticationError);
+    });
+  });
+
+  describe("listCosigners", () => {
+    it("returns the cosigner references", async () => {
+      mockFetch.mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        json: async () => ({
+          cosigners: [
+            { name: "lab", component_key_type: KEY_TYPE_WITNESS_FALCON1024, component_key_id: "cosigner:falcon1024:EXAMPLE" },
+          ],
+        }),
+      });
+
+      const cosigners = await new SignerClient("http://localhost:11270").listCosigners();
+
+      const [url, init] = mockFetch.mock.calls[0];
+      assert.equal(url, "http://localhost:11270/cosigners");
+      assert.equal(init.method, "GET");
+      assert.deepEqual(cosigners, [
+        { name: "lab", componentKeyType: KEY_TYPE_WITNESS_FALCON1024, componentKeyId: "cosigner:falcon1024:EXAMPLE" },
+      ]);
+    });
+
+    it("keeps a client's forbidden refusal on a plain SignerError, not a rejection", async () => {
+      mockFetch.mockResolvedValueOnce({
+        status: 403,
+        ok: false,
+        json: async () => ({ error: "forbidden: cosigners.view", code: ErrorCodes.Forbidden }),
+      });
+      await assert.rejects(new SignerClient("http://localhost:11270").listCosigners(), (error: unknown) => {
+        assert.ok(error instanceof SignerError);
+        assert.ok(!(error instanceof SigningRejectedError));
+        assert.ok(!(error instanceof SignerUnavailableError));
+        assert.equal(error.code, ErrorCodes.Forbidden);
+        return true;
+      });
+    });
+
+    it("treats 403 with locked code as locked", async () => {
+      mockFetch.mockResolvedValueOnce({
+        status: 403,
+        ok: false,
+        json: async () => ({ error: "signer is locked", code: "locked" }),
+      });
+      await assert.rejects(new SignerClient("http://localhost:11270").listCosigners(), SignerUnavailableError);
+    });
+
+    it("throws AuthenticationError on 401", async () => {
+      mockFetch.mockResolvedValueOnce({ status: 401, ok: false });
+      await assert.rejects(new SignerClient("http://localhost:11270").listCosigners(), AuthenticationError);
+    });
   });
 
   describe("deleteKey", () => {
@@ -4671,6 +4879,12 @@ describe("SignerClient", () => {
       ]],
       ["/admin/generate", () => client().generateKey("native.ed25519"), [
         "", "null", '{"address":5}', '{"is_witness_key":"true"}',
+      ]],
+      ["/admin/generate/prepare", () => client().prepareGenerateKey("native.ed25519"), [
+        "", "null", "[]", '{"key_type":5}', '{"warnings":"x"}', '{"host":{"cosigner":{"component_key_id":7}}}',
+      ]],
+      ["/cosigners", () => client().listCosigners(), [
+        "", "null", '{"cosigners":"x"}', '{"cosigners":[{"component_key_id":7}]}',
       ]],
       ["DELETE /admin/keys", () => client().deleteKey(fakeAddress(9)), [
         "", "null", "[]", '"done"',

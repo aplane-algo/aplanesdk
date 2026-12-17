@@ -667,6 +667,9 @@ signer to be unlocked; a locked signer is returned as status data. Use
 loaded keyset changes. Do not treat it as a durable version across apsigner
 restarts.
 
+`Role` is the caller's role, the role its SSH key is enrolled in: `client` or
+`agent`. See [Generate As An Agent](#generate-as-an-agent).
+
 The SDK also uses `ApprovalWaitSeconds` to size `/sign` deadlines. If discovery
 fails or the field is missing or out of range, signing falls back to a
 6-minute deadline.
@@ -705,6 +708,11 @@ for _, key := range keys {
 - `ValidRekeyTarget`: whether an aplane key of this type may be the signing
   authority an account is rekeyed to, its own account included. On a key
   record it is the value the key recorded when it was created.
+- `Label`: the label the key was given at generation, empty when it has none.
+  A label locates a key; only its address identifies it.
+- `GeneratedBy`: the principal ID that generated or imported the key, such as
+  `agent:SHA256:...`, `client:SHA256:...` or `system:product-admin`; empty for
+  a key written before keys recorded it.
 
 `LogicSigResources` publishes independent program-byte, argument-byte, and
 maximum-opcode-cost demand by authorization path. Non-bounded LogicSig keys
@@ -775,7 +783,7 @@ This is the easiest way to discover:
 ### Generate And Delete A Key
 
 ```go
-generated, err := client.GenerateKey("native.ed25519", nil)
+generated, err := client.GenerateKey("native.ed25519", nil, "payroll")
 if err != nil {
 	return err
 }
@@ -792,6 +800,63 @@ if err := client.DeleteKey(generated.Address); err != nil {
 `Warnings` is the signer's advice about the account it created, such as a
 deprecated key type or spends with no bounds or cosigner. The account exists
 either way.
+
+The third argument is the key's label; pass `""` for none. The key records the
+label and the principal that generated it, which `ListKeys` reports as `Label`
+and `GeneratedBy`. A label is unique on the node: one another aplane key holds
+is refused with `ErrCodeLabelInUse` (HTTP 409). A generation whose answer was
+lost may hold it, so list the keys and look for it before choosing another
+label.
+
+### Prepare A Generation
+
+```go
+preparation, err := client.PrepareGenerateKey("aplane.falcon1024.v1",
+	map[string]string{"cosigner": witnessKeyID, "rekey_authority": "spending_key"}, "treasury")
+if err != nil {
+	return err
+}
+fmt.Println(preparation.KeyType, preparation.Parameters, preparation.Warnings)
+```
+
+`PrepareGenerateKey` takes `GenerateKey`'s arguments, which the signer judges
+by the same rules, the label check included, and creates nothing. The
+`GeneratePreparation` it returns carries the key type, the normalized
+`Parameters` (a cosigner named by its Witness Key ID resolved to the
+reference's public key), the account's `Host` contract, nil for a key type
+without one, and `Warnings`. The host's cosigner names its key by
+`ComponentKeyID`, the Witness Key ID; `PublicKeyHex` and the other fields set
+only from the final program are empty. The preparation has no address, which
+depends on a spending key that does not exist yet, and grants nothing:
+`GenerateKey` repeats every check.
+
+### Generate As An Agent
+
+A key enrolled in the agent role (`StatusResponse.Role` is `agent`) reaches
+only `/status`, `/keys`, `/keytypes`, `/cosigners`, `/admin/generate` and
+`/admin/generate/prepare`: `GetStatus`, `ListKeys`, `ListKeyTypes`,
+`ListCosigners`, `GenerateKey` and `PrepareGenerateKey`.
+
+```go
+cosigners, err := client.ListCosigners()
+if err != nil {
+	return err
+}
+for _, cosigner := range cosigners {
+	fmt.Println(cosigner.Name, cosigner.ComponentKeyType, cosigner.ComponentKeyID)
+}
+```
+
+`ListCosigners` returns every cosigner reference the operator imported,
+whether or not an account uses it, as `[]aplane.CosignerReference`: its
+`Name`, `ComponentKeyType` and `ComponentKeyID`, the Witness Key ID. Only an
+agent may list them; a client's request is refused with an `*aplane.APIError`
+whose `Code` is `ErrCodeForbidden` (HTTP 403).
+
+An agent's generation, and its preparation, must give a label, and names a
+cosigner only by Witness Key ID in the `cosigner` parameter: a
+`cosigner_public_key` parameter or a reference name is refused with
+`ErrCodeBadRequest` (HTTP 400).
 
 ### Sign One Transaction
 
@@ -1414,6 +1479,11 @@ Typed errors, matched with `errors.As`:
 `aplane.ErrCodeRekeyTargetNotValid` (`rekey_target_not_valid`, HTTP 403, an
 `*aplane.APIError`) means the rekey target is an aplane key this signer holds
 that is not a valid rekey target.
+
+`aplane.ErrCodeLabelInUse` (`label_in_use`, HTTP 409, an `*aplane.APIError`)
+means another aplane key on the node holds the label a generation or its
+preparation gave. A generation whose answer was lost may hold it, so list the
+keys before choosing another label.
 
 Example:
 

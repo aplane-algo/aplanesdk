@@ -43,7 +43,7 @@ func TestIntegrationGroupSigningOnLocalNet(t *testing.T) {
 			if err != nil {
 				t.Fatalf("get status: %v", err)
 			}
-			generated, err := client.GenerateKey(keyType, nil)
+			generated, err := client.GenerateKey(keyType, nil, "")
 			if err != nil {
 				t.Fatalf("generate %s: %v", keyType, err)
 			}
