@@ -16,6 +16,9 @@
     "rotating_stage_changed": "request_error",
     "rotating_window_not_current": "request_error",
     "rekey_target_not_valid": "authorization",
-    "label_in_use": "request_error"
+    "label_in_use": "request_error",
+    "policy_snapshot_changed": "request_error",
+    "asset_in_set": "request_error",
+    "rate_limited": "temporary"
   }
 }

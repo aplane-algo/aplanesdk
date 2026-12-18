@@ -956,6 +956,22 @@ func TestSignerAnswersRefuseNullAndTrailingData(t *testing.T) {
 			_, err := c.ListCosigners()
 			return err
 		}},
+		{"/policy/context", `{"node_role":"signer","rules_version":1,"snapshot_sha256":"` + strings.Repeat("3", 64) + `"}`, func(c *SignerClient) error {
+			_, err := c.GetPolicyContext()
+			return err
+		}},
+		{"/policy/default", `{"selector":"default","source":"default","document":"{}"}`, func(c *SignerClient) error {
+			_, err := c.GetDefaultPolicy("")
+			return err
+		}},
+		{"/policy/keys/" + sdkTestAddress(0xA3), `{"selector":"` + sdkTestAddress(0xA3) + `","source":"own","document":"{}"}`, func(c *SignerClient) error {
+			_, err := c.GetKeyPolicy(sdkTestAddress(0xA3), "")
+			return err
+		}},
+		{"/assets/lookup", `{"asset":{"network":"testnet","asset_id":12345,"total":"1"}}`, func(c *SignerClient) error {
+			_, err := c.LookupAsset("testnet", 12345)
+			return err
+		}},
 		{"/plan", string(plan), func(c *SignerClient) error {
 			_, err := c.PlanRequestsWithContext(context.Background(), requests)
 			return err
@@ -1372,6 +1388,304 @@ func TestListCosigners_Refusals(t *testing.T) {
 			cosigners, err := client.ListCosigners()
 			if cosigners != nil {
 				t.Fatalf("cosigners = %+v, want nil", cosigners)
+			}
+			tc.check(t, err)
+		})
+	}
+}
+
+// --- Policy read tests ---
+
+func TestGetPolicyContext_ReadsTheContext(t *testing.T) {
+	raw, err := os.ReadFile(sdkContractFixturePath(t, "policy_context_response.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/policy/context" || r.URL.RawQuery != "" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		w.Write(raw)
+	})
+	defer server.Close()
+
+	policyContext, err := client.GetPolicyContext()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if policyContext.NodeRole != "signer" || policyContext.RulesVersion != 1 {
+		t.Fatalf("policy context = %+v", policyContext)
+	}
+	if len(policyContext.Networks) != 2 || len(policyContext.Assets) != 2 {
+		t.Fatalf("networks, assets = %+v, %+v; want two of each", policyContext.Networks, policyContext.Assets)
+	}
+	if policyContext.SnapshotSHA256 != strings.Repeat("3", 64) {
+		t.Fatalf("SnapshotSHA256 = %q", policyContext.SnapshotSHA256)
+	}
+}
+
+// Both document reads send the snapshot as a query parameter only when it is
+// given, and a key's selector as one escaped path segment.
+func TestPolicyDocumentReads_SendTheSelectorAndSnapshot(t *testing.T) {
+	snapshot := strings.Repeat("ab", 32)
+	calls := []struct {
+		name     string
+		selector string
+		want     string
+		call     func(*SignerClient, string) (*PolicyDocument, error)
+	}{
+		{"default", "default", "", func(c *SignerClient, snapshot string) (*PolicyDocument, error) {
+			return c.GetDefaultPolicy(snapshot)
+		}},
+		{"address", sdkTestAddress(0xA3), sdkTestAddress(0xA3), func(c *SignerClient, snapshot string) (*PolicyDocument, error) {
+			return c.GetKeyPolicy(sdkTestAddress(0xA3), snapshot)
+		}},
+		{"witness key", "cosigner:falcon1024:EXAMPLE", "cosigner:falcon1024:EXAMPLE", func(c *SignerClient, snapshot string) (*PolicyDocument, error) {
+			return c.GetKeyPolicy("cosigner:falcon1024:EXAMPLE", snapshot)
+		}},
+		{"escaped", "a/b?c", "a/b?c", func(c *SignerClient, snapshot string) (*PolicyDocument, error) {
+			return c.GetKeyPolicy("a/b?c", snapshot)
+		}},
+	}
+	for _, call := range calls {
+		for _, pin := range []string{"", snapshot} {
+			t.Run(call.name+" snapshot="+pin, func(t *testing.T) {
+				mux := http.NewServeMux()
+				answer := func(w http.ResponseWriter, r *http.Request, selector string) {
+					if call.want != selector {
+						t.Errorf("selector = %q, want %q", selector, call.want)
+					}
+					if got, sent := r.URL.Query()["snapshot"]; (pin == "") == sent || (sent && got[0] != pin) {
+						t.Errorf("query = %q, want snapshot %q", r.URL.RawQuery, pin)
+					}
+					fmt.Fprintf(w, `{"selector":%q,"source":"own","document":"{}","snapshot_sha256":%q}`, call.selector, snapshot)
+				}
+				mux.HandleFunc("GET /policy/default", func(w http.ResponseWriter, r *http.Request) {
+					answer(w, r, "")
+				})
+				mux.HandleFunc("GET /policy/keys/{selector}", func(w http.ResponseWriter, r *http.Request) {
+					answer(w, r, r.PathValue("selector"))
+				})
+				client, server := newTestClient(mux.ServeHTTP)
+				defer server.Close()
+
+				document, err := call.call(client, pin)
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if document.Selector != call.selector || document.SnapshotSHA256 != snapshot {
+					t.Fatalf("document = %+v", document)
+				}
+			})
+		}
+	}
+}
+
+// The document is the stored text, kept as sent: the SDK does not parse it.
+func TestGetKeyPolicy_KeepsTheDocumentText(t *testing.T) {
+	raw, err := os.ReadFile(sdkContractFixturePath(t, "policy_document_response_own.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire map[string]string
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(raw)
+	})
+	defer server.Close()
+
+	document, err := client.GetKeyPolicy(wire["selector"], "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if document.Document != wire["document"] || document.Source != "own" || document.SHA256 != wire["sha256"] {
+		t.Fatalf("document = %+v, want the fixture's text and digest", document)
+	}
+}
+
+func TestGetKeyPolicy_RequiresASelector(t *testing.T) {
+	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+	})
+	defer server.Close()
+
+	if document, err := client.GetKeyPolicy("", ""); document != nil || err == nil || err.Error() != "selector is required" {
+		t.Fatalf("GetKeyPolicy(\"\") = %+v, %v; want selector is required", document, err)
+	}
+}
+
+// The policy reads are for agents: a client's request is a forbidden
+// *APIError, not a signing rejection. A pinned read the node has moved on
+// from keeps its code, as does a key the agent did not generate or the node
+// does not hold.
+func TestPolicyReads_Refusals(t *testing.T) {
+	// Each read reports whether it returned an answer beside its error.
+	reads := map[string]func(*SignerClient) (bool, error){
+		"context": func(c *SignerClient) (bool, error) {
+			policyContext, err := c.GetPolicyContext()
+			return policyContext != nil, err
+		},
+		"default": func(c *SignerClient) (bool, error) {
+			document, err := c.GetDefaultPolicy(strings.Repeat("3", 64))
+			return document != nil, err
+		},
+		"key": func(c *SignerClient) (bool, error) {
+			document, err := c.GetKeyPolicy(sdkTestAddress(0xA3), strings.Repeat("3", 64))
+			return document != nil, err
+		},
+	}
+	coded := func(status int, code string) func(*testing.T, error) {
+		return func(t *testing.T, err error) {
+			t.Helper()
+			if errors.Is(err, ErrSigningRejected) || errors.Is(err, ErrSignerLocked) {
+				t.Fatalf("%s misclassified as a sentinel: %v", code, err)
+			}
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Code != code || apiErr.StatusCode != status {
+				t.Fatalf("expected a %s %d *APIError, got: %v", code, status, err)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+		check  func(*testing.T, error)
+	}{
+		{"unauthorized", 401, "", func(t *testing.T, err error) {
+			if err != ErrAuthentication {
+				t.Fatalf("expected ErrAuthentication, got: %v", err)
+			}
+		}},
+		{"locked", 403, ErrCodeLocked, func(t *testing.T, err error) {
+			if err != ErrSignerLocked {
+				t.Fatalf("expected ErrSignerLocked, got: %v", err)
+			}
+		}},
+		{"forbidden", 403, ErrCodeForbidden, coded(403, ErrCodeForbidden)},
+		{"bad snapshot", 400, ErrCodeBadRequest, coded(400, ErrCodeBadRequest)},
+		{"not held", 404, ErrCodeNotFound, coded(404, ErrCodeNotFound)},
+		{"snapshot changed", 409, ErrCodePolicySnapshotChanged, coded(409, ErrCodePolicySnapshotChanged)},
+		{"unavailable", 503, ErrCodeUnavailable, func(t *testing.T, err error) {
+			if err != ErrSignerUnavailable {
+				t.Fatalf("expected ErrSignerUnavailable, got: %v", err)
+			}
+		}},
+	} {
+		for name, read := range reads {
+			t.Run(name+" "+tc.name, func(t *testing.T) {
+				client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+					if tc.code == "" {
+						w.WriteHeader(tc.status)
+						return
+					}
+					writeCodedError(w, tc.status, tc.code, "refused")
+				})
+				defer server.Close()
+				answered, err := read(client)
+				if answered {
+					t.Fatal("refused read returned an answer")
+				}
+				tc.check(t, err)
+			})
+		}
+	}
+}
+
+// --- LookupAsset tests ---
+
+func TestLookupAsset_ReadsTheObservation(t *testing.T) {
+	request, err := os.ReadFile(sdkContractFixturePath(t, "asset_lookup_request.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(sdkContractFixturePath(t, "asset_lookup_response.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/assets/lookup" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		var got, want any
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("decode request body: %v", err)
+		}
+		if err := json.Unmarshal(request, &want); err != nil {
+			t.Errorf("decode request fixture: %v", err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("request = %v, want %v", got, want)
+		}
+		w.Write(raw)
+	})
+	defer server.Close()
+
+	asset, err := client.LookupAsset("testnet", 12345)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if asset.AssetID != 12345 || asset.Network != "testnet" || asset.UnitName != "WDG" || asset.Decimals != 2 {
+		t.Fatalf("asset = %+v", asset)
+	}
+	// A total up to 2^64-1 stays the decimal string the signer sent.
+	if asset.Total != "18446744073709551615" {
+		t.Fatalf("Total = %q, want 18446744073709551615", asset.Total)
+	}
+}
+
+// A lookup's refusals keep their codes: asset_in_set, not_found and
+// rate_limited are *APIErrors a caller branches on.
+func TestLookupAsset_Refusals(t *testing.T) {
+	coded := func(status int, code string) func(*testing.T, error) {
+		return func(t *testing.T, err error) {
+			t.Helper()
+			if errors.Is(err, ErrSigningRejected) || errors.Is(err, ErrSignerLocked) || errors.Is(err, ErrSignerUnavailable) {
+				t.Fatalf("%s misclassified as a sentinel: %v", code, err)
+			}
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Code != code || apiErr.StatusCode != status {
+				t.Fatalf("expected a %s %d *APIError, got: %v", code, status, err)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+		check  func(*testing.T, error)
+	}{
+		{"unauthorized", 401, "", func(t *testing.T, err error) {
+			if err != ErrAuthentication {
+				t.Fatalf("expected ErrAuthentication, got: %v", err)
+			}
+		}},
+		{"locked", 403, ErrCodeLocked, func(t *testing.T, err error) {
+			if err != ErrSignerLocked {
+				t.Fatalf("expected ErrSignerLocked, got: %v", err)
+			}
+		}},
+		{"client", 403, ErrCodeForbidden, coded(403, ErrCodeForbidden)},
+		{"bad request", 400, ErrCodeBadRequest, coded(400, ErrCodeBadRequest)},
+		{"not found", 404, ErrCodeNotFound, coded(404, ErrCodeNotFound)},
+		{"in set", 409, ErrCodeAssetInSet, coded(409, ErrCodeAssetInSet)},
+		{"rate limited", 429, ErrCodeRateLimited, coded(429, ErrCodeRateLimited)},
+		{"unavailable", 503, ErrCodeUnavailable, coded(503, ErrCodeUnavailable)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+				if tc.code == "" {
+					w.WriteHeader(tc.status)
+					return
+				}
+				writeCodedError(w, tc.status, tc.code, "refused")
+			})
+			defer server.Close()
+			asset, err := client.LookupAsset("testnet", 12345)
+			if asset != nil {
+				t.Fatalf("asset = %+v, want nil", asset)
 			}
 			tc.check(t, err)
 		})

@@ -479,8 +479,9 @@ Failures:
 
 Every 200 answer from the signer is read as the Go SDK reads it, against the
 answer's declared shape: `/status`, `/keys`, `/keytypes`, `/cosigners`,
-`/plan`, `/admin/generate`, `/admin/generate/prepare`, `/sign/cancel` and
-`DELETE /admin/keys` as much as the
+`/policy/context`, `/policy/default`, `/policy/keys/{selector}`,
+`/assets/lookup`, `/plan`, `/admin/generate`, `/admin/generate/prepare`,
+`/sign/cancel` and `DELETE /admin/keys` as much as the
 signing answers. It is exactly one JSON object; null means zero at every
 depth, so a field left out or null, in the answer or in any object nested in
 it, takes its zero value (a field the Go SDK keeps as a pointer, such as a

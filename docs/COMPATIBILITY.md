@@ -181,6 +181,30 @@ that code. A signer without the change reports none of the fields, which the
 SDKs then read as empty, refuses a generation that gives a label with HTTP 400
 as a request with an unknown field, and does not serve the two new routes.
 
+An agent's policy reads need a signer with the aplane change that adds them.
+`/status` carries `agent_changes` (`review` or `direct`), how a change an
+agent files takes effect. Four calls are new, all agents only:
+`GetPolicyContext`/`getPolicyContext`/`get_policy_context`
+(`GET /policy/context`, returning a `PolicyContext`);
+`GetDefaultPolicy`/`getDefaultPolicy`/`get_default_policy`
+(`GET /policy/default`) and `GetKeyPolicy`/`getKeyPolicy`/`get_key_policy`
+(`GET /policy/keys/{selector}`), each returning a `PolicyDocument` whose
+document is the stored text, and each taking an optional `snapshot` that pins
+the read; and `LookupAsset`/`lookupAsset`/`lookup_asset`
+(`POST /assets/lookup`, returning an `AssetObservation` whose `total` is a
+decimal string in every SDK). Go takes the snapshot as a string argument,
+`""` for none; TypeScript and Python take it as an optional one. Three error
+codes are new, each surfacing as the generic signer API error with that code:
+`policy_snapshot_changed` (HTTP 409; `ErrCodePolicySnapshotChanged`,
+`ErrorCodes.PolicySnapshotChanged`, `ERR_CODE_POLICY_SNAPSHOT_CHANGED`) refuses
+a read pinned to a snapshot the node has moved on from; `asset_in_set` (HTTP
+409; `ErrCodeAssetInSet`, `ErrorCodes.AssetInSet`, `ERR_CODE_ASSET_IN_SET`)
+refuses a lookup of an asset the node's ASA set already has; and
+`rate_limited` (HTTP 429, temporary; `ErrCodeRateLimited`,
+`ErrorCodes.RateLimited`, `ERR_CODE_RATE_LIMITED`) refuses a lookup past the
+caller's budget. A signer without the change reports no `agent_changes`, which
+the SDKs then read as empty, and does not serve the four new routes.
+
 Rotating accounts need a signer whose stage programs carry their stage
 number, added in aplane PR #285. After its version byte, every stage program
 now pushes its stage as 8 bytes and pops it again. That makes each program 11

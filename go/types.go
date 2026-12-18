@@ -644,7 +644,11 @@ type StatusResponse struct {
 	NodeRole string `json:"node_role,omitempty"`
 	// Role is the caller's role: the role its SSH key is enrolled in,
 	// "client" or "agent".
-	Role                string   `json:"role,omitempty"`
+	Role string `json:"role,omitempty"`
+	// AgentChanges is how a change an enrolled agent files takes effect on
+	// this node: "review" (the operator approves each) or "direct". Empty
+	// when the signer does not report it.
+	AgentChanges        string   `json:"agent_changes,omitempty"`
 	BuildVersion        string   `json:"build_version"`
 	State               string   `json:"state"`
 	SignerLocked        bool     `json:"signer_locked"`
@@ -907,6 +911,95 @@ type CosignerReference struct {
 	// ComponentKeyID is the Witness Key ID, as HostCosignerInfo carries it
 	// for an account that embeds the key.
 	ComponentKeyID string `json:"component_key_id"`
+}
+
+// PolicyContext is the answer of GetPolicyContext: the context the node
+// evaluates policy in, and the digests a change names as the base it was
+// written against. The three digests are read together.
+type PolicyContext struct {
+	NodeRole     string          `json:"node_role"`
+	RulesVersion int             `json:"rules_version"`
+	Networks     []PolicyNetwork `json:"networks"`
+	// Assets is the node's effective ASA set, built in and added by the
+	// operator.
+	Assets          []PolicyAsset `json:"assets"`
+	ContextSHA256   string        `json:"context_sha256"`
+	PolicySetSHA256 string        `json:"policy_set_sha256"`
+	// SnapshotSHA256 is the node's policy snapshot, which GetDefaultPolicy
+	// and GetKeyPolicy take to pin a read.
+	SnapshotSHA256 string `json:"snapshot_sha256"`
+}
+
+// PolicyNetwork is one network token the node maps to a chain.
+type PolicyNetwork struct {
+	Network string `json:"network"`
+	// GenesisHash is the chain's genesis hash, base64.
+	GenesisHash string `json:"genesis_hash"`
+}
+
+// PolicyAsset is one entry of the node's ASA set.
+type PolicyAsset struct {
+	// Network is the token that names the asset's chain on this node now,
+	// empty when no token does.
+	Network     string `json:"network,omitempty"`
+	GenesisHash string `json:"genesis_hash"`
+	AssetID     uint64 `json:"asset_id"`
+	Name        string `json:"name"`
+	UnitName    string `json:"unit_name"`
+	Decimals    uint64 `json:"decimals"`
+	// Origin is "builtin" or "operator".
+	Origin string `json:"origin"`
+}
+
+// PolicyDocument is the answer of GetDefaultPolicy and GetKeyPolicy: the
+// aplane.policy.v1 document that governs, exactly as stored.
+type PolicyDocument struct {
+	// Selector is the key read, or "default" for the node default.
+	Selector string `json:"selector"`
+	// Source is "own" when the key has a document of its own, or "default"
+	// when the node default governs it.
+	Source string `json:"source"`
+	// Document is the document's exact text, unparsed; SHA256 is its
+	// digest.
+	Document string `json:"document"`
+	SHA256   string `json:"sha256"`
+	// SnapshotSHA256 is the node's policy snapshot the document was read
+	// at.
+	SnapshotSHA256 string `json:"snapshot_sha256"`
+}
+
+// AssetObservation is the answer of LookupAsset: what the node's own algod
+// reports for an asset. The node keeps nothing and never takes one back
+// from a caller: adding the asset reads it again.
+type AssetObservation struct {
+	Network     string `json:"network"`
+	GenesisHash string `json:"genesis_hash"`
+	AssetID     uint64 `json:"asset_id"`
+	Name        string `json:"name"`
+	UnitName    string `json:"unit_name"`
+	Decimals    uint64 `json:"decimals"`
+	// Total is the asset's total supply in base units, a decimal string:
+	// totals reach 2^64-1, past what a JSON number keeps exactly.
+	Total         string `json:"total"`
+	DefaultFrozen bool   `json:"default_frozen"`
+	URL           string `json:"url,omitempty"`
+	Creator       string `json:"creator"`
+	Manager       string `json:"manager,omitempty"`
+	Reserve       string `json:"reserve,omitempty"`
+	Freeze        string `json:"freeze,omitempty"`
+	Clawback      string `json:"clawback,omitempty"`
+}
+
+// assetLookupRequest is the request payload for /assets/lookup.
+type assetLookupRequest struct {
+	Network string `json:"network"`
+	AssetID uint64 `json:"asset_id"`
+}
+
+// assetLookupResponse is the internal response from the /assets/lookup
+// endpoint.
+type assetLookupResponse struct {
+	Asset AssetObservation `json:"asset"`
 }
 
 // generateRequest is the request payload for key generation and its

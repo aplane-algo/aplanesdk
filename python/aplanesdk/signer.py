@@ -59,7 +59,7 @@ import time
 import weakref
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from typing import Optional, Dict, List, Any, Callable, Mapping, Sequence, cast
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from algosdk import abi, constants, encoding, transaction
 from algosdk import error as algosdk_error
@@ -231,6 +231,15 @@ ERR_CODE_REKEY_TARGET_NOT_VALID = "rekey_target_not_valid"
 # node holds. A generation whose answer was lost may hold it, so list the keys
 # before choosing another label.
 ERR_CODE_LABEL_IN_USE = "label_in_use"
+# 409: a policy read named a snapshot the node has moved on from: its policy,
+# ASA set or network mapping changed. Read the policy context again.
+ERR_CODE_POLICY_SNAPSHOT_CHANGED = "policy_snapshot_changed"
+# 409: an asset lookup named an asset the node's ASA set already has, built in
+# or added. Nothing was read.
+ERR_CODE_ASSET_IN_SET = "asset_in_set"
+# 429, temporary: the caller is past its budget for the operation, such as 20
+# asset lookups a minute. Retry later.
+ERR_CODE_RATE_LIMITED = "rate_limited"
 
 
 class SignerError(Exception):
@@ -1095,6 +1104,7 @@ _ROTATING_ACCOUNT_STATUS_SHAPE: Dict[str, Any] = {
 _STATUS_RESPONSE_SHAPE: Dict[str, Any] = {
     "node_role": "str",
     "role": "str",
+    "agent_changes": "str",
     "build_version": "str",
     "state": "str",
     "signer_locked": "bool",
@@ -1244,6 +1254,53 @@ _COSIGNERS_RESPONSE_SHAPE: Dict[str, Any] = {
         "list",
         {"name": "str", "component_key_type": "str", "component_key_id": "str"},
     ),
+}
+_POLICY_CONTEXT_RESPONSE_SHAPE: Dict[str, Any] = {
+    "node_role": "str",
+    "rules_version": "int",
+    "networks": ("list", {"network": "str", "genesis_hash": "str"}),
+    "assets": (
+        "list",
+        {
+            "network": "str",
+            "genesis_hash": "str",
+            "asset_id": "uint64",
+            "name": "str",
+            "unit_name": "str",
+            "decimals": "uint64",
+            "origin": "str",
+        },
+    ),
+    "context_sha256": "str",
+    "policy_set_sha256": "str",
+    "snapshot_sha256": "str",
+}
+_POLICY_DOCUMENT_RESPONSE_SHAPE: Dict[str, Any] = {
+    "selector": "str",
+    "source": "str",
+    "document": "str",
+    "sha256": "str",
+    "snapshot_sha256": "str",
+}
+# total is a decimal string, never a number: totals reach 2^64-1.
+_ASSET_OBSERVATION_SHAPE: Dict[str, Any] = {
+    "network": "str",
+    "genesis_hash": "str",
+    "asset_id": "uint64",
+    "name": "str",
+    "unit_name": "str",
+    "decimals": "uint64",
+    "total": "str",
+    "default_frozen": "bool",
+    "url": "str",
+    "creator": "str",
+    "manager": "str",
+    "reserve": "str",
+    "freeze": "str",
+    "clawback": "str",
+}
+_ASSET_LOOKUP_RESPONSE_SHAPE: Dict[str, Any] = {
+    "asset": _ASSET_OBSERVATION_SHAPE,
 }
 _CANCEL_SIGN_RESPONSE_SHAPE: Dict[str, Any] = {
     "state": "str",
@@ -1707,6 +1764,10 @@ class StatusResponse:
     # The caller's role, the role its SSH key is enrolled in: "client" or
     # "agent".
     role: str = ""
+    # How a change an enrolled agent files takes effect on this node:
+    # "review" (the operator approves each) or "direct". Empty when the
+    # signer does not report it.
+    agent_changes: str = ""
     warnings: List[str] = field(default_factory=list)
     # Informational lines that need no action, such as a rotating account's
     # release still in flight.
@@ -2197,6 +2258,90 @@ class CosignerReference:
     # The Witness Key ID, as HostCosignerInfo carries it for an account that
     # embeds the key.
     component_key_id: str
+
+
+@dataclass
+class PolicyNetwork:
+    """One network token the node maps to a chain."""
+
+    network: str
+    # The chain's genesis hash, base64.
+    genesis_hash: str
+
+
+@dataclass
+class PolicyAsset:
+    """One entry of the node's ASA set."""
+
+    genesis_hash: str
+    asset_id: int
+    name: str
+    unit_name: str
+    decimals: int
+    # "builtin" or "operator".
+    origin: str
+    # The token that names the asset's chain on this node now, empty when no
+    # token does.
+    network: str = ""
+
+
+@dataclass
+class PolicyContext:
+    """The context the node evaluates policy in (GET /policy/context), and
+    the digests a change names as the base it was written against. The three
+    digests are read together."""
+
+    node_role: str
+    rules_version: int
+    networks: List[PolicyNetwork]
+    # The node's effective ASA set, built in and added by the operator.
+    assets: List[PolicyAsset]
+    context_sha256: str
+    policy_set_sha256: str
+    # The node's policy snapshot, which get_default_policy and get_key_policy
+    # take to pin a read.
+    snapshot_sha256: str
+
+
+@dataclass
+class PolicyDocument:
+    """The aplane.policy.v1 document that governs (GET /policy/default and
+    GET /policy/keys/{selector}), exactly as stored."""
+
+    # The key read, or "default" for the node default.
+    selector: str
+    # "own" when the key has a document of its own, or "default" when the
+    # node default governs it.
+    source: str
+    # The document's exact text, unparsed; sha256 is its digest, hex.
+    document: str
+    sha256: str
+    # The node's policy snapshot the document was read at.
+    snapshot_sha256: str
+
+
+@dataclass
+class AssetObservation:
+    """What the node's own algod reports for an asset (POST /assets/lookup).
+    The node keeps nothing and never takes one back from a caller: adding the
+    asset reads it again."""
+
+    network: str
+    genesis_hash: str
+    asset_id: int
+    name: str
+    unit_name: str
+    decimals: int
+    # The asset's total supply in base units, a decimal string: totals reach
+    # 2^64-1. int(total) reads it.
+    total: str
+    default_frozen: bool
+    creator: str
+    url: str = ""
+    manager: str = ""
+    reserve: str = ""
+    freeze: str = ""
+    clawback: str = ""
 
 
 _NETWORK_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -5585,6 +5730,7 @@ class SignerClient:
         status = StatusResponse(
             node_role=data["node_role"],
             role=data["role"],
+            agent_changes=data["agent_changes"],
             state=data["state"],
             signer_locked=data["signer_locked"],
             key_count=data["key_count"],
@@ -6768,6 +6914,186 @@ class SignerClient:
             )
             for item in data["cosigners"]
         ]
+
+    def get_policy_context(self) -> PolicyContext:
+        """
+        Read the context the node evaluates policy in: its role, rules
+        version, networks and ASA set, with the digests a policy change names
+        as its base. Only an agent may read it: a client's request is refused
+        with a SignerError whose code is ERR_CODE_FORBIDDEN.
+
+        Returns:
+            PolicyContext
+        """
+        try:
+            resp = self.session.get(
+                f"{self.base_url}/policy/context", timeout=self._timeout_for(INVENTORY_TIMEOUT)
+            )
+        except requests.RequestException as e:
+            raise _connection_error(e)
+
+        if resp.status_code == 401:
+            raise AuthenticationError("Not authenticated: connect through an enrolled SSH key")
+
+        if resp.status_code == 403:
+            raise self._forbidden_locked_error(resp)
+
+        if resp.status_code != 200:
+            raise self._signer_http_error(
+                resp,
+                f"Failed to get policy context: HTTP {resp.status_code}",
+            )
+
+        data = _read_answer(resp, _POLICY_CONTEXT_RESPONSE_SHAPE, "policy context")
+        return PolicyContext(
+            node_role=data["node_role"],
+            rules_version=data["rules_version"],
+            networks=[
+                PolicyNetwork(network=item["network"], genesis_hash=item["genesis_hash"])
+                for item in data["networks"]
+            ],
+            assets=[
+                PolicyAsset(
+                    network=item["network"],
+                    genesis_hash=item["genesis_hash"],
+                    asset_id=item["asset_id"],
+                    name=item["name"],
+                    unit_name=item["unit_name"],
+                    decimals=item["decimals"],
+                    origin=item["origin"],
+                )
+                for item in data["assets"]
+            ],
+            context_sha256=data["context_sha256"],
+            policy_set_sha256=data["policy_set_sha256"],
+            snapshot_sha256=data["snapshot_sha256"],
+        )
+
+    def get_default_policy(self, snapshot: Optional[str] = None) -> PolicyDocument:
+        """
+        Read the node default policy document, which governs every key with
+        no document of its own.
+
+        Args:
+            snapshot: Optional policy snapshot (a PolicyContext's
+                snapshot_sha256) to pin the read to: when the node's policy
+                has moved on it is refused with a SignerError whose code is
+                ERR_CODE_POLICY_SNAPSHOT_CHANGED
+
+        Returns:
+            PolicyDocument with the document's exact text
+        """
+        return self._get_policy_document("/policy/default", snapshot)
+
+    def get_key_policy(self, selector: str, snapshot: Optional[str] = None) -> PolicyDocument:
+        """
+        Read the policy document that governs a key the node holds: the key's
+        own document, or the node default when it has none (source tells
+        which). Only an agent may read it, and only for a key it generated:
+        any other key is refused with ERR_CODE_FORBIDDEN, and a key the node
+        does not hold with ERR_CODE_NOT_FOUND.
+
+        Args:
+            selector: The key's address on a signer, or its Witness Key ID on
+                a cosigner
+            snapshot: Optional policy snapshot to pin the read to, as in
+                get_default_policy
+
+        Returns:
+            PolicyDocument with the document's exact text
+        """
+        if not selector:
+            raise ValueError("selector is required")
+        return self._get_policy_document(f"/policy/keys/{quote(selector, safe='')}", snapshot)
+
+    def _get_policy_document(self, path: str, snapshot: Optional[str]) -> PolicyDocument:
+        """The one read of /policy/default and /policy/keys/{selector}."""
+        try:
+            resp = self.session.get(
+                f"{self.base_url}{path}",
+                params={"snapshot": snapshot} if snapshot else None,
+                timeout=self._timeout_for(INVENTORY_TIMEOUT),
+            )
+        except requests.RequestException as e:
+            raise _connection_error(e)
+
+        if resp.status_code == 401:
+            raise AuthenticationError("Not authenticated: connect through an enrolled SSH key")
+
+        if resp.status_code == 403:
+            raise self._forbidden_locked_error(resp)
+
+        if resp.status_code != 200:
+            raise self._signer_http_error(
+                resp,
+                f"Failed to get policy document: HTTP {resp.status_code}",
+            )
+
+        data = _read_answer(resp, _POLICY_DOCUMENT_RESPONSE_SHAPE, "policy document")
+        return PolicyDocument(
+            selector=data["selector"],
+            source=data["source"],
+            document=data["document"],
+            sha256=data["sha256"],
+            snapshot_sha256=data["snapshot_sha256"],
+        )
+
+    def lookup_asset(self, network: str, asset_id: int) -> AssetObservation:
+        """
+        Ask the node's own algod for the network about an asset the node's
+        ASA set could add, and return what it reports. The node keeps
+        nothing. An asset the set already has is refused with
+        ERR_CODE_ASSET_IN_SET, one the algod does not have with
+        ERR_CODE_NOT_FOUND, and a lookup past the caller's budget (20 a
+        minute) with ERR_CODE_RATE_LIMITED, each a plain SignerError. Only an
+        agent may look one up.
+
+        Args:
+            network: The network token, such as "testnet"
+            asset_id: The asset's ID
+
+        Returns:
+            AssetObservation, whose total is a decimal string
+        """
+        asset_id = _require_uint(asset_id, "asset_id")
+        try:
+            # The signer bounds its read at 15 seconds; the inventory timeout
+            # leaves room for the exchange around it.
+            resp = self.session.post(
+                f"{self.base_url}/assets/lookup",
+                json={"network": network, "asset_id": asset_id},
+                timeout=self._timeout_for(INVENTORY_TIMEOUT),
+            )
+        except requests.RequestException as e:
+            raise _connection_error(e)
+
+        if resp.status_code == 401:
+            raise AuthenticationError("Not authenticated: connect through an enrolled SSH key")
+
+        if resp.status_code == 403:
+            raise self._forbidden_locked_error(resp)
+
+        if resp.status_code != 200:
+            raise self._signer_http_error(resp, f"Asset lookup failed: HTTP {resp.status_code}")
+
+        data = _read_answer(resp, _ASSET_LOOKUP_RESPONSE_SHAPE, "asset lookup")
+        asset = data["asset"] if data["asset"] is not None else _zero_object(_ASSET_OBSERVATION_SHAPE)
+        return AssetObservation(
+            network=asset["network"],
+            genesis_hash=asset["genesis_hash"],
+            asset_id=asset["asset_id"],
+            name=asset["name"],
+            unit_name=asset["unit_name"],
+            decimals=asset["decimals"],
+            total=asset["total"],
+            default_frozen=asset["default_frozen"],
+            url=asset["url"],
+            creator=asset["creator"],
+            manager=asset["manager"],
+            reserve=asset["reserve"],
+            freeze=asset["freeze"],
+            clawback=asset["clawback"],
+        )
 
     def prepare_generate_key(
         self,

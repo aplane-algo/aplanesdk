@@ -352,6 +352,7 @@ describe("signer API contract fixtures", () => {
 
     assert.equal(status.nodeRole, "signer");
     assert.equal(status.role, "agent");
+    assert.equal(status.agentChanges, "review");
     assert.match(status.buildVersion || "", /^v0\.30\.0 /);
     assert.equal(status.state, "unlocked");
     assert.equal(status.signerLocked, false);
@@ -587,6 +588,110 @@ describe("signer API contract fixtures", () => {
         componentKeyId: "cosigner:ed25519:EXAMPLE",
       },
     ]);
+  });
+
+  it("maps /policy/context response fields", async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => fixture("policy_context_response.json"),
+    });
+
+    const policyContext = await new SignerClient("http://localhost:11270").getPolicyContext();
+
+    assert.deepEqual(policyContext, {
+      nodeRole: "signer",
+      rulesVersion: 1,
+      networks: [
+        { network: "mainnet", genesisHash: "wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=" },
+        { network: "testnet", genesisHash: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=" },
+      ],
+      assets: [
+        {
+          network: "mainnet",
+          genesisHash: "wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=",
+          assetId: 31566704,
+          name: "USDC",
+          unitName: "USDC",
+          decimals: 6,
+          origin: "builtin",
+        },
+        {
+          // No token names this asset's chain on the node.
+          network: undefined,
+          genesisHash: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=",
+          assetId: 12345,
+          name: "Widget",
+          unitName: "WDG",
+          decimals: 2,
+          origin: "operator",
+        },
+      ],
+      contextSha256: "1".repeat(64),
+      policySetSha256: "2".repeat(64),
+      snapshotSha256: "3".repeat(64),
+    });
+  });
+
+  it("maps /policy/default and /policy/keys response fields, keeping the document text", async () => {
+    const reads: Array<[string, (client: SignerClient, selector: string) => Promise<any>]> = [
+      ["policy_document_response_default.json", (client) => client.getDefaultPolicy()],
+      ["policy_document_response_own.json", (client, selector) => client.getKeyPolicy(selector)],
+    ];
+    for (const [name, read] of reads) {
+      const wire = fixture(name);
+      mockFetch.mockResolvedValueOnce({ status: 200, ok: true, json: async () => wire });
+
+      const document = await read(new SignerClient("http://localhost:11270"), wire.selector);
+
+      assert.deepEqual(document, {
+        selector: wire.selector,
+        source: wire.source,
+        document: wire.document,
+        sha256: wire.sha256,
+        snapshotSha256: "3".repeat(64),
+      });
+      assert.equal(typeof document.document, "string");
+      assert.equal(createHash("sha256").update(document.document).digest("hex"), document.sha256);
+    }
+    assert.equal(mockFetch.mock.calls[0][0], "http://localhost:11270/policy/default");
+    assert.equal(
+      mockFetch.mock.calls[1][0],
+      `http://localhost:11270/policy/keys/${fixture("policy_document_response_own.json").selector}`,
+    );
+  });
+
+  it("sends the /assets/lookup request fixture and maps the response", async () => {
+    const request = fixture("asset_lookup_request.json");
+    mockFetch.mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => fixture("asset_lookup_response.json"),
+    });
+
+    const asset = await new SignerClient("http://localhost:11270").lookupAsset(request.network, request.asset_id);
+
+    const [url, init] = mockFetch.mock.calls[0];
+    assert.equal(url, "http://localhost:11270/assets/lookup");
+    assert.deepEqual(JSON.parse(init.body), request);
+    const creator = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ";
+    assert.deepEqual(asset, {
+      network: "testnet",
+      genesisHash: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=",
+      assetId: 12345,
+      name: "Widget",
+      unitName: "WDG",
+      decimals: 2,
+      // 2^64-1 stays the exact decimal string.
+      total: "18446744073709551615",
+      defaultFrozen: false,
+      url: "https://example.com/widget",
+      creator,
+      manager: creator,
+      reserve: undefined,
+      freeze: undefined,
+      clawback: undefined,
+    });
   });
 
   it("maps /admin/generate component response fields", async () => {
