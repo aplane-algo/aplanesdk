@@ -41,10 +41,6 @@ import type {
   CreationParam,
   GenerateResult,
   GeneratePreparation,
-  CosignerReference,
-  PolicyContext,
-  PolicyDocument,
-  AssetObservation,
   PlanGroupResponse,
   RuntimeArg,
   MutationReport,
@@ -173,11 +169,8 @@ import {
 } from "./rotating.js";
 import {
   ASSEMBLY_ANSWER,
-  ASSET_LOOKUP_ANSWER,
-  ASSET_OBSERVATION,
   CANCEL_ANSWER,
   COMPONENT_ANSWER,
-  COSIGNERS_ANSWER,
   DELETE_KEY_ANSWER,
   GENERATE_ANSWER,
   GENERATE_PREPARE_ANSWER,
@@ -185,12 +178,9 @@ import {
   KEYS_ANSWER,
   KEYTYPES_ANSWER,
   PLAN_ANSWER,
-  POLICY_CONTEXT_ANSWER,
-  POLICY_DOCUMENT_ANSWER,
   ROTATING_SIGN_ANSWER,
   STATUS_ANSWER,
   readAnswer,
-  zeroValue,
   type AnswerShape,
 } from "./answers.js";
 import {
@@ -4137,198 +4127,6 @@ export class SignerClient {
     }
 
     return result;
-  }
-
-  /**
-   * List every cosigner reference the operator imported, whether or not an
-   * account uses it. A generation names one by its componentKeyId in the
-   * "cosigner" parameter. Only an agent may list them: a client's request is
-   * refused with a SignerError whose code is `ErrorCodes.Forbidden`.
-   *
-   * @returns List of CosignerReference
-   */
-  async listCosigners(): Promise<CosignerReference[]> {
-    const response = await this.fetch("/cosigners", {
-      method: "GET",
-      timeout: this.timeoutFor(INVENTORY_TIMEOUT),
-    });
-
-    if (response.status === 401) {
-      throw new AuthenticationError();
-    }
-    if (response.status === 403) {
-      throw await this.forbiddenLockedError(response);
-    }
-    if (response.status !== 200) {
-      throw await this.signerHTTPError(response, `Failed to list cosigners: HTTP ${response.status}`);
-    }
-
-    const data = await readSignerAnswer<{ cosigners?: Record<string, any>[] }>(response, COSIGNERS_ANSWER);
-    return (data.cosigners ?? []).map((cosigner) => ({
-      name: cosigner.name,
-      componentKeyType: cosigner.component_key_type,
-      componentKeyId: cosigner.component_key_id,
-    }));
-  }
-
-  /**
-   * Read the context the node evaluates policy in: its role, rules version,
-   * networks and ASA set, with the digests a policy change names as its base.
-   * Only an agent may read it: a client's request is refused with a
-   * SignerError whose code is `ErrorCodes.Forbidden`.
-   *
-   * @returns PolicyContext
-   */
-  async getPolicyContext(): Promise<PolicyContext> {
-    const response = await this.fetch("/policy/context", {
-      method: "GET",
-      timeout: this.timeoutFor(INVENTORY_TIMEOUT),
-    });
-
-    if (response.status === 401) {
-      throw new AuthenticationError();
-    }
-    if (response.status === 403) {
-      throw await this.forbiddenLockedError(response);
-    }
-    if (response.status !== 200) {
-      throw await this.signerHTTPError(response, `Failed to get policy context: HTTP ${response.status}`);
-    }
-
-    const data = await readSignerAnswer<Record<string, any>>(response, POLICY_CONTEXT_ANSWER);
-    return {
-      nodeRole: data.node_role,
-      rulesVersion: data.rules_version,
-      networks: (data.networks ?? []).map((network: Record<string, any>) => ({
-        network: network.network,
-        genesisHash: network.genesis_hash,
-      })),
-      assets: (data.assets ?? []).map((asset: Record<string, any>) => ({
-        network: asset.network || undefined,
-        genesisHash: asset.genesis_hash,
-        assetId: asset.asset_id,
-        name: asset.name,
-        unitName: asset.unit_name,
-        decimals: asset.decimals,
-        origin: asset.origin,
-      })),
-      contextSha256: data.context_sha256,
-      policySetSha256: data.policy_set_sha256,
-      snapshotSha256: data.snapshot_sha256,
-    };
-  }
-
-  /**
-   * Read the node default policy document, which governs every key with no
-   * document of its own.
-   *
-   * @param snapshot - Optional policy snapshot (a PolicyContext's
-   *   snapshotSha256) to pin the read to: when the node's policy has moved on
-   *   it is refused with `ErrorCodes.PolicySnapshotChanged`
-   * @returns PolicyDocument with the document's exact text
-   */
-  async getDefaultPolicy(snapshot?: string): Promise<PolicyDocument> {
-    return this.readPolicyDocument("/policy/default", snapshot);
-  }
-
-  /**
-   * Read the policy document that governs a key the node holds: the key's own
-   * document, or the node default when it has none (`source` tells which).
-   * Only an agent may read it, and only for a key it generated: any other key
-   * is refused with `ErrorCodes.Forbidden`, and a key the node does not hold
-   * with `ErrorCodes.NotFound`.
-   *
-   * @param selector - The key's address on a signer, or its Witness Key ID on a cosigner
-   * @param snapshot - Optional policy snapshot to pin the read to, as in getDefaultPolicy
-   * @returns PolicyDocument with the document's exact text
-   */
-  async getKeyPolicy(selector: string, snapshot?: string): Promise<PolicyDocument> {
-    if (!selector) {
-      throw new SignerError("selector is required");
-    }
-    return this.readPolicyDocument(`/policy/keys/${encodeURIComponent(selector)}`, snapshot);
-  }
-
-  /** The one read of /policy/default and /policy/keys/{selector}. */
-  private async readPolicyDocument(path: string, snapshot: string | undefined): Promise<PolicyDocument> {
-    const query = snapshot ? `?snapshot=${encodeURIComponent(snapshot)}` : "";
-    const response = await this.fetch(path + query, {
-      method: "GET",
-      timeout: this.timeoutFor(INVENTORY_TIMEOUT),
-    });
-
-    if (response.status === 401) {
-      throw new AuthenticationError();
-    }
-    if (response.status === 403) {
-      throw await this.forbiddenLockedError(response);
-    }
-    if (response.status !== 200) {
-      throw await this.signerHTTPError(response, `Failed to get policy document: HTTP ${response.status}`);
-    }
-
-    const data = await readSignerAnswer<Record<string, any>>(response, POLICY_DOCUMENT_ANSWER);
-    return {
-      selector: data.selector,
-      source: data.source,
-      document: data.document,
-      sha256: data.sha256,
-      snapshotSha256: data.snapshot_sha256,
-    };
-  }
-
-  /**
-   * Ask the node's own algod for the network about an asset the node's ASA
-   * set could add, and return what it reports. The node keeps nothing. An
-   * asset the set already has is refused with `ErrorCodes.AssetInSet`, one
-   * the algod does not have with `ErrorCodes.NotFound`, and a lookup past the
-   * caller's budget (20 a minute) with `ErrorCodes.RateLimited`. Only an
-   * agent may look one up.
-   *
-   * @param network - The network token, such as "testnet"
-   * @param assetId - The asset's ID
-   * @returns AssetObservation, whose total is a decimal string
-   */
-  async lookupAsset(network: string, assetId: number | bigint): Promise<AssetObservation> {
-    const id = requireUint(assetId, "assetId");
-    // The ID is written from the bigint: JSON.stringify cannot write one.
-    const body = `{"network":${JSON.stringify(network)},"asset_id":${id}}`;
-    // The signer bounds its read at 15 seconds; the inventory timeout leaves
-    // room for the exchange around it.
-    const response = await this.fetch("/assets/lookup", {
-      method: "POST",
-      body,
-      timeout: this.timeoutFor(INVENTORY_TIMEOUT),
-    });
-
-    if (response.status === 401) {
-      throw new AuthenticationError();
-    }
-    if (response.status === 403) {
-      throw await this.forbiddenLockedError(response);
-    }
-    if (response.status !== 200) {
-      throw await this.signerHTTPError(response, `Asset lookup failed: HTTP ${response.status}`);
-    }
-
-    const data = await readSignerAnswer<{ asset?: Record<string, any> }>(response, ASSET_LOOKUP_ANSWER);
-    const asset = data.asset ?? (zeroValue(ASSET_OBSERVATION) as Record<string, any>);
-    return {
-      network: asset.network,
-      genesisHash: asset.genesis_hash,
-      assetId: asset.asset_id,
-      name: asset.name,
-      unitName: asset.unit_name,
-      decimals: asset.decimals,
-      total: asset.total,
-      defaultFrozen: asset.default_frozen,
-      url: asset.url || undefined,
-      creator: asset.creator,
-      manager: asset.manager || undefined,
-      reserve: asset.reserve || undefined,
-      freeze: asset.freeze || undefined,
-      clawback: asset.clawback || undefined,
-    };
   }
 
   /**

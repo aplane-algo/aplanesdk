@@ -16,9 +16,6 @@
     "rotating_stage_changed",
     "rotating_window_not_current",
     "rekey_target_not_valid",
-    "label_in_use",
-    "policy_snapshot_changed",
-    "asset_in_set",
-    "rate_limited"
+    "label_in_use"
   ]
 }
