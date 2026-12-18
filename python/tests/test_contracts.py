@@ -35,9 +35,6 @@ from aplanesdk.signer import (
     ERR_CODE_ROTATING_WINDOW_NOT_CURRENT,
     ERR_CODE_REKEY_TARGET_NOT_VALID,
     ERR_CODE_LABEL_IN_USE,
-    ERR_CODE_POLICY_SNAPSHOT_CHANGED,
-    ERR_CODE_ASSET_IN_SET,
-    ERR_CODE_RATE_LIMITED,
     ERR_CODE_LOCKED,
     ERR_CODE_NOT_FOUND,
     ERR_CODE_UNAUTHORIZED,
@@ -118,9 +115,6 @@ def sdk_error_codes() -> list[str]:
         ERR_CODE_ROTATING_WINDOW_NOT_CURRENT,
         ERR_CODE_REKEY_TARGET_NOT_VALID,
         ERR_CODE_LABEL_IN_USE,
-        ERR_CODE_POLICY_SNAPSHOT_CHANGED,
-        ERR_CODE_ASSET_IN_SET,
-        ERR_CODE_RATE_LIMITED,
     ]
 
 
@@ -572,126 +566,6 @@ def test_prepare_generate_key_maps_admin_generate_prepare_response():
     assert cosigner.required_on == ["spend", "spending_rekey"]
     assert preparation.warnings == wire["warnings"]
     assert not hasattr(preparation, "address")
-
-
-def test_list_cosigners_maps_cosigners_response():
-    client = make_client()
-    resp = mock_response(200, fixture("cosigners_response.json"))
-
-    with patch.object(client.session, "get", return_value=resp):
-        cosigners = client.list_cosigners()
-
-    assert cosigners == [
-        aplanesdk.CosignerReference(
-            name="corridor-cosigner",
-            component_key_type=aplanesdk.KEY_TYPE_WITNESS_FALCON1024,
-            component_key_id="cosigner:falcon1024:EXAMPLE",
-        ),
-        aplanesdk.CosignerReference(
-            name="lab-ed25519",
-            component_key_type=aplanesdk.KEY_TYPE_WITNESS_ED25519,
-            component_key_id="cosigner:ed25519:EXAMPLE",
-        ),
-    ]
-
-
-def test_get_policy_context_maps_policy_context_response():
-    client = make_client()
-    resp = mock_response(200, fixture("policy_context_response.json"))
-
-    with patch.object(client.session, "get", return_value=resp):
-        policy_context = client.get_policy_context()
-
-    assert policy_context == aplanesdk.PolicyContext(
-        node_role="signer",
-        rules_version=1,
-        networks=[
-            aplanesdk.PolicyNetwork(
-                network="mainnet", genesis_hash="wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8="
-            ),
-            aplanesdk.PolicyNetwork(
-                network="testnet", genesis_hash="SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="
-            ),
-        ],
-        assets=[
-            aplanesdk.PolicyAsset(
-                network="mainnet",
-                genesis_hash="wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=",
-                asset_id=31566704,
-                name="USDC",
-                unit_name="USDC",
-                decimals=6,
-                origin="builtin",
-            ),
-            # No token names this asset's chain on the node.
-            aplanesdk.PolicyAsset(
-                genesis_hash="SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=",
-                asset_id=12345,
-                name="Widget",
-                unit_name="WDG",
-                decimals=2,
-                origin="operator",
-            ),
-        ],
-        context_sha256="1" * 64,
-        policy_set_sha256="2" * 64,
-        snapshot_sha256="3" * 64,
-    )
-
-
-@pytest.mark.parametrize(
-    "name", ["policy_document_response_default.json", "policy_document_response_own.json"]
-)
-def test_policy_reads_map_policy_document_responses_keeping_the_text(name):
-    wire = fixture(name)
-    client = make_client()
-    resp = mock_response(200, wire)
-
-    with patch.object(client.session, "get", return_value=resp) as get:
-        if wire["selector"] == "default":
-            document = client.get_default_policy()
-            path = "/policy/default"
-        else:
-            document = client.get_key_policy(wire["selector"])
-            path = f"/policy/keys/{wire['selector']}"
-
-    assert get.call_args.args[0] == f"http://localhost:11270{path}"
-    assert document == aplanesdk.PolicyDocument(
-        selector=wire["selector"],
-        source=wire["source"],
-        document=wire["document"],
-        sha256=wire["sha256"],
-        snapshot_sha256="3" * 64,
-    )
-    assert isinstance(document.document, str)
-    assert hashlib.sha256(document.document.encode()).hexdigest() == document.sha256
-
-
-def test_lookup_asset_sends_the_request_fixture_and_maps_the_response():
-    request = fixture("asset_lookup_request.json")
-    client = make_client()
-    resp = mock_response(200, fixture("asset_lookup_response.json"))
-
-    with patch.object(client.session, "post", return_value=resp) as post:
-        asset = client.lookup_asset(request["network"], request["asset_id"])
-
-    assert post.call_args.args[0] == "http://localhost:11270/assets/lookup"
-    assert post.call_args.kwargs["json"] == request
-    creator = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"
-    assert asset == aplanesdk.AssetObservation(
-        network="testnet",
-        genesis_hash="SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=",
-        asset_id=12345,
-        name="Widget",
-        unit_name="WDG",
-        decimals=2,
-        # 2^64-1 stays the exact decimal string.
-        total="18446744073709551615",
-        default_frozen=False,
-        url="https://example.com/widget",
-        creator=creator,
-        manager=creator,
-    )
 
 
 def test_generate_key_maps_component_response():

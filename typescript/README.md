@@ -478,10 +478,9 @@ Failures:
 | `CosignerDiscoveryError` | The SDK could not route a cosigned account's witness key to exactly one cosigner endpoint of `endpoints.yaml`. Nothing was signed that needed the cosigner. | Read the reason: it names every cosigner endpoint and its state. |
 
 Every 200 answer from the signer is read as the Go SDK reads it, against the
-answer's declared shape: `/status`, `/keys`, `/keytypes`, `/cosigners`,
-`/policy/context`, `/policy/default`, `/policy/keys/{selector}`,
-`/assets/lookup`, `/plan`, `/admin/generate`, `/admin/generate/prepare`,
-`/sign/cancel` and `DELETE /admin/keys` as much as the
+answer's declared shape: `/status`, `/keys`, `/keytypes`, `/plan`,
+`/admin/generate`, `/admin/generate/prepare`, `/sign/cancel` and
+`DELETE /admin/keys` as much as the
 signing answers. It is exactly one JSON object; null means zero at every
 depth, so a field left out or null, in the answer or in any object nested in
 it, takes its zero value (a field the Go SDK keeps as a pointer, such as a

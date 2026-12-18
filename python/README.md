@@ -999,9 +999,8 @@ object (empty, cut off, `null`, a list, text after it, `NaN`) or a field of
 the wrong type or out of range is an answer that could not be read:
 
 - at a request that releases no signature (`/status`, `/keys`, `/keytypes`,
-  `/cosigners`, `/policy/context`, `/policy/default`,
-  `/policy/keys/{selector}`, `/assets/lookup`, `/plan`, `/admin/generate`,
-  `/admin/generate/prepare`, `/sign/cancel`, `DELETE /admin/keys`) it is a
+  `/plan`, `/admin/generate`, `/admin/generate/prepare`, `/sign/cancel`,
+  `DELETE /admin/keys`) it is a
   plain `SignerError` beginning "failed to decode ... response". A `/status`
   that cannot be read never stops a sign request: the SDK then uses its
   default approval wait;

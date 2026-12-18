@@ -1,6 +1,8 @@
 # APlane SDKs
 
-SDKs for integrating applications and agents with `apsigner`.
+SDKs for spender clients of `apsigner`: applications that sign transactions
+and read account inventory. The signer's agent-only routes are not part of
+them; agents work through apagent, which ships from the aplane repository.
 
 This repository contains the public client SDKs only. The main APlane
 application, signer, shell, LogicSig providers, and operational tooling live in
@@ -15,7 +17,9 @@ the AGPL-licensed `aplane-algo/aplane` repository.
 | TypeScript | `typescript/` | `aplanesdk` |
 
 Shared signer API contract fixtures live under `contracts/signerapi/` and are
-used by all SDK test suites.
+used by all SDK test suites. The directory mirrors aplane's
+`test/contracts/signerapi/` byte for byte; the agent-only routes' fixtures and
+error codes stay in aplane's `test/contracts/agentapi/`.
 
 Each SDK sends a transaction or group in one call, for every account type the
 signer holds: it signs, checks the signed result, submits and waits for

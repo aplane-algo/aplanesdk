@@ -93,16 +93,6 @@ const (
 	// another aplane key on the node holds. A generation whose answer was
 	// lost may hold it, so list the keys before choosing another label.
 	ErrCodeLabelInUse = "label_in_use"
-	// ErrCodePolicySnapshotChanged (409): a policy read named a snapshot the
-	// node has moved on from: its policy, ASA set or network mapping
-	// changed. Read the policy context again.
-	ErrCodePolicySnapshotChanged = "policy_snapshot_changed"
-	// ErrCodeAssetInSet (409): an asset lookup named an asset the node's ASA
-	// set already has, built in or added. Nothing was read.
-	ErrCodeAssetInSet = "asset_in_set"
-	// ErrCodeRateLimited (429, temporary): the caller is past its budget for
-	// the operation, such as 20 asset lookups a minute. Retry later.
-	ErrCodeRateLimited = "rate_limited"
 )
 
 // APIError preserves the HTTP status, stable wire error code, and message of

@@ -1,14 +1,22 @@
 # Signer API Contract Fixtures
 
 These JSON files are committed golden fixtures for the signer HTTP API contract
-tests. The external `aplane-algo/aplanesdk` repository also consumes this
-wire-contract shape for SDK compatibility tests.
+tests. They cover what the public SDKs use: transaction signing and account
+inventory. The external `aplane-algo/aplanesdk` repository mirrors this
+directory byte for byte for its SDK compatibility tests
+(`scripts/check-signerapi-contracts-sync.sh` diffs the whole directory).
+
+The agent-only routes are not part of the SDKs. Their fixtures live in
+`../agentapi/`, are tested in this repository only, and are never copied to the
+SDK repository.
 
 `fixture_manifest.json` is the committed list of payload fixtures that each
 language should round-trip. `error_codes.json` and
-`error_code_classifications.json` pin stable error-code sets and semantic
-classification buckets for SDK error mapping. `SHA256SUMS` pins the complete
-directory contents except itself.
+`error_code_classifications.json` pin the shared error codes, those any route
+may answer, and their semantic classification buckets for SDK error mapping.
+Codes only the agent routes answer are in `../agentapi/`. Every code constant in
+`pkg/signerapi/error_codes.go` is in exactly one of the two sets. `SHA256SUMS`
+pins the complete directory contents except itself.
 
 They are intentionally static. Do not regenerate them automatically during test
 runs. If a compatibility-bearing wire field changes, update these fixtures in

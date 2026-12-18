@@ -169,41 +169,44 @@ carries `role`, the caller's role (`client` or `agent`); each key record in
 imported the key; and `/admin/generate` takes an optional `label`, unique on
 the node. Go's `GenerateKey` takes the label as a third argument, with no
 two-argument form: pass `""` for none. TypeScript's `generateKey` and
-Python's `generate_key` take it as an optional third argument. Two calls are
+Python's `generate_key` take it as an optional third argument. One call is
 new: `PrepareGenerateKey`/`prepareGenerateKey`/`prepare_generate_key`
 (`POST /admin/generate/prepare`, which creates nothing and returns a
-`GeneratePreparation`) and `ListCosigners`/`listCosigners`/`list_cosigners`
-(`GET /cosigners`, agents only, returning `CosignerReference` entries). The
-error code `label_in_use` (HTTP 409; `ErrCodeLabelInUse`,
-`ErrorCodes.LabelInUse`, `ERR_CODE_LABEL_IN_USE`) refuses a label another
-aplane key on the node holds; it surfaces as the generic signer API error with
-that code. A signer without the change reports none of the fields, which the
+`GeneratePreparation`). The error code `label_in_use` (HTTP 409;
+`ErrCodeLabelInUse`, `ErrorCodes.LabelInUse`, `ERR_CODE_LABEL_IN_USE`) refuses
+a label another aplane key on the node holds; it surfaces as the generic
+signer API error with that code. A signer without the change reports none of the fields, which the
 SDKs then read as empty, refuses a generation that gives a label with HTTP 400
-as a request with an unknown field, and does not serve the two new routes.
+as a request with an unknown field, and does not serve the new route.
 
-An agent's policy reads need a signer with the aplane change that adds them.
 `/status` carries `agent_changes` (`review` or `direct`), how a change an
-agent files takes effect. Four calls are new, all agents only:
-`GetPolicyContext`/`getPolicyContext`/`get_policy_context`
-(`GET /policy/context`, returning a `PolicyContext`);
-`GetDefaultPolicy`/`getDefaultPolicy`/`get_default_policy`
-(`GET /policy/default`) and `GetKeyPolicy`/`getKeyPolicy`/`get_key_policy`
-(`GET /policy/keys/{selector}`), each returning a `PolicyDocument` whose
-document is the stored text, and each taking an optional `snapshot` that pins
-the read; and `LookupAsset`/`lookupAsset`/`lookup_asset`
-(`POST /assets/lookup`, returning an `AssetObservation` whose `total` is a
-decimal string in every SDK). Go takes the snapshot as a string argument,
-`""` for none; TypeScript and Python take it as an optional one. Three error
-codes are new, each surfacing as the generic signer API error with that code:
-`policy_snapshot_changed` (HTTP 409; `ErrCodePolicySnapshotChanged`,
-`ErrorCodes.PolicySnapshotChanged`, `ERR_CODE_POLICY_SNAPSHOT_CHANGED`) refuses
-a read pinned to a snapshot the node has moved on from; `asset_in_set` (HTTP
-409; `ErrCodeAssetInSet`, `ErrorCodes.AssetInSet`, `ERR_CODE_ASSET_IN_SET`)
-refuses a lookup of an asset the node's ASA set already has; and
-`rate_limited` (HTTP 429, temporary; `ErrCodeRateLimited`,
-`ErrorCodes.RateLimited`, `ERR_CODE_RATE_LIMITED`) refuses a lookup past the
-caller's budget. A signer without the change reports no `agent_changes`, which
-the SDKs then read as empty, and does not serve the four new routes.
+agent files takes effect. It needs a signer with the aplane change that adds
+the agent policy reads; a signer without it reports no `agent_changes`, which
+the SDKs then read as empty.
+
+The SDKs are for spender clients: transaction signing and account inventory
+(`/status`, `/keys`, `/keytypes`). The signer's agent-only routes,
+`GET /cosigners`, `GET /policy/context`, `GET /policy/default`,
+`GET /policy/keys/{selector}` and `POST /assets/lookup`, are not part of the
+SDKs: their one consumer is apagent, which ships from the aplane repository
+and uses its `pkg/signerapi` directly. The calls that read them are removed,
+with their types and without a replacement:
+`ListCosigners`/`listCosigners`/`list_cosigners` (`CosignerReference`),
+`GetPolicyContext`/`getPolicyContext`/`get_policy_context` (`PolicyContext`,
+`PolicyNetwork`, `PolicyAsset`),
+`GetDefaultPolicy`/`getDefaultPolicy`/`get_default_policy` and
+`GetKeyPolicy`/`getKeyPolicy`/`get_key_policy` (`PolicyDocument`), and
+`LookupAsset`/`lookupAsset`/`lookup_asset` (`AssetObservation`). So are the
+error codes only those routes answer, `policy_snapshot_changed`,
+`asset_in_set` and `rate_limited` (`ErrCodePolicySnapshotChanged`,
+`ErrCodeAssetInSet` and `ErrCodeRateLimited` in Go, the matching
+`ErrorCodes` members in TypeScript and `ERR_CODE_*` constants in Python): a
+client never meets them, since the signer refuses it with HTTP 403 at those
+routes first. `contracts/signerapi` holds only the spender contract and still
+mirrors aplane's `test/contracts/signerapi` byte for byte; the agent routes'
+fixtures and error codes are in aplane's `test/contracts/agentapi` and are not
+copied here. Key generation and deletion are unchanged, and the signer's wire
+does not change.
 
 Rotating accounts need a signer whose stage programs carry their stage
 number, added in aplane PR #285. After its version byte, every stage program
