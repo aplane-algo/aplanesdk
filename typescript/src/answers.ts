@@ -54,8 +54,11 @@ function isScalar(shape: AnswerShape): shape is "string" | "bool" | "int" | "uin
   return typeof shape === "string";
 }
 
-/** The value a null entry of shape in a list or map takes. */
-function zeroValue(shape: AnswerShape): unknown {
+/**
+ * The value a null entry of shape in a list or map takes, and what a reader
+ * takes an object field left out or null as: an object of zero values.
+ */
+export function zeroValue(shape: AnswerShape): unknown {
   if (shape === "string") return "";
   if (shape === "bool") return false;
   if (shape === "int" || shape === "uint" || shape === "roundedUint") return 0;
@@ -296,6 +299,7 @@ export const STATUS_ANSWER: AnswerShape = {
   fields: {
     node_role: "string",
     role: "string",
+    agent_changes: "string",
     build_version: "string",
     state: "string",
     signer_locked: "bool",
@@ -442,6 +446,67 @@ export const COSIGNERS_ANSWER: AnswerShape = {
       list: { fields: { name: "string", component_key_type: "string", component_key_id: "string" } },
     },
   },
+};
+
+/** /policy/context */
+export const POLICY_CONTEXT_ANSWER: AnswerShape = {
+  fields: {
+    node_role: "string",
+    rules_version: "int",
+    networks: { list: { fields: { network: "string", genesis_hash: "string" } } },
+    assets: {
+      list: {
+        fields: {
+          network: "string",
+          genesis_hash: "string",
+          asset_id: "uint",
+          name: "string",
+          unit_name: "string",
+          decimals: "uint",
+          origin: "string",
+        },
+      },
+    },
+    context_sha256: "string",
+    policy_set_sha256: "string",
+    snapshot_sha256: "string",
+  },
+};
+
+/** /policy/default and /policy/keys/{selector} */
+export const POLICY_DOCUMENT_ANSWER: AnswerShape = {
+  fields: {
+    selector: "string",
+    source: "string",
+    document: "string",
+    sha256: "string",
+    snapshot_sha256: "string",
+  },
+};
+
+/** /assets/lookup's asset: total is a decimal string, never a number. */
+export const ASSET_OBSERVATION: AnswerShape = {
+  fields: {
+    network: "string",
+    genesis_hash: "string",
+    asset_id: "uint",
+    name: "string",
+    unit_name: "string",
+    decimals: "uint",
+    total: "string",
+    default_frozen: "bool",
+    url: "string",
+    creator: "string",
+    manager: "string",
+    reserve: "string",
+    freeze: "string",
+    clawback: "string",
+  },
+};
+
+/** /assets/lookup */
+export const ASSET_LOOKUP_ANSWER: AnswerShape = {
+  fields: { asset: ASSET_OBSERVATION },
 };
 
 /** /keytypes */

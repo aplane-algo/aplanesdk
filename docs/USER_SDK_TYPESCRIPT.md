@@ -726,7 +726,10 @@ process-local signal to refresh `listKeys(true)` only when the loaded keyset
 changes. Do not treat it as durable across apsigner restarts.
 
 `role` is the caller's role, the role its SSH key is enrolled in: `client` or
-`agent`. See [Generate As An Agent](#generate-as-an-agent).
+`agent`. See [Generate As An Agent](#generate-as-an-agent). `agentChanges` is
+the node's setting for how a change an enrolled agent files takes effect:
+`review` (the operator approves each) or `direct`. A setting, not policy, it
+is reported while the signer is locked too.
 
 The SDK also uses `approvalWaitSeconds` to size `/sign` deadlines. If discovery
 fails or the field is missing or out of range, signing falls back to 6
@@ -875,9 +878,12 @@ depends on a spending key that does not exist yet, and grants nothing:
 ### Generate As An Agent
 
 A key enrolled in the agent role (`StatusResponse.role` is `agent`) reaches
-only `/status`, `/keys`, `/keytypes`, `/cosigners`, `/admin/generate` and
-`/admin/generate/prepare`: `getStatus()`, `listKeys()`, `listKeyTypes()`,
-`listCosigners()`, `generateKey()` and `prepareGenerateKey()`.
+only `/status`, `/keys`, `/keytypes`, `/cosigners`, `/admin/generate`,
+`/admin/generate/prepare`, the policy reads under `/policy/` and
+`/assets/lookup`: `getStatus()`, `listKeys()`, `listKeyTypes()`,
+`listCosigners()`, `generateKey()`, `prepareGenerateKey()`,
+`getPolicyContext()`, `getDefaultPolicy()`, `getKeyPolicy()` and
+`lookupAsset()`.
 
 ```ts
 for (const cosigner of await client.listCosigners()) {
@@ -895,6 +901,70 @@ An agent's generation, and its preparation, must give a label, and names a
 cosigner only by Witness Key ID in the `cosigner` parameter: a
 `cosigner_public_key` parameter or a reference name is refused with a
 `SignerError` whose `code` is `ErrorCodes.BadRequest` (HTTP 400).
+
+### Read Policy As An Agent
+
+```ts
+const context = await client.getPolicyContext();
+const document = await client.getKeyPolicy(address, context.snapshotSha256);
+console.log(document.source, document.sha256);
+console.log(document.document);
+```
+
+`getPolicyContext()` returns the context the node evaluates policy in, as a
+`PolicyContext`: its `nodeRole`, `rulesVersion`, `networks` (each token and
+its base64 genesis hash), `assets` (the node's effective ASA set, each with
+`origin` `builtin` or `operator`, and a `network` only when a token names its
+chain), and the three digests a policy change names as its base,
+`contextSha256`, `policySetSha256` and `snapshotSha256`, read together.
+
+`getDefaultPolicy(snapshot?)` returns the node default, and
+`getKeyPolicy(selector, snapshot?)` the document that governs a key the node
+holds, named by its address on a signer or its Witness Key ID on a cosigner
+(the SDK escapes it into the path). Each returns a `PolicyDocument`:
+`selector`, `source` (`own` for the key's own document, `default` when the
+node default governs it), `document`, the document's exact stored text, which
+the SDK does not parse, its `sha256`, and the `snapshotSha256` it was read at.
+A `snapshotSha256` from the context pins the read, and when the node's policy,
+ASA set or network mapping has changed since, it is refused with a
+`SignerError` whose `code` is `ErrorCodes.PolicySnapshotChanged` (HTTP 409):
+read the context again. A snapshot that is not a SHA-256 digest in hex is
+`ErrorCodes.BadRequest` (HTTP 400).
+
+An agent reads the policy only of keys it generated (`KeyInfo.generatedBy` is
+its own principal): any other key is refused with a plain `SignerError` whose
+`code` is `ErrorCodes.Forbidden` (HTTP 403), and a key the node does not hold
+with `ErrorCodes.NotFound` (HTTP 404). A client's request to any of the three
+is refused with `ErrorCodes.Forbidden`. A locked signer is a
+`SignerUnavailableError`.
+
+### Look Up An Asset
+
+```ts
+const asset = await client.lookupAsset("testnet", 12345);
+console.log(asset.name, asset.unitName, asset.decimals, BigInt(asset.total));
+```
+
+`lookupAsset(network, assetId)` asks the node's own algod for the network
+about an asset the node's ASA set could add, and returns what it reports as an
+`AssetObservation`: `network`, `genesisHash`, `assetId`, `name`, `unitName`,
+`decimals`, `total`, `defaultFrozen`, `url`, `creator`, `manager`, `reserve`,
+`freeze` and `clawback`. `total` is the supply in base units as a decimal
+string, as the signer sends it, since totals reach 2^64-1, past what a number
+keeps exactly; `BigInt(asset.total)` reads it. The node keeps nothing: the
+observation is yours to show, and adding the asset reads it again. `assetId`
+is a number or a bigint; one that is not a whole number from 0 to 2^64-1 is
+refused with a `SignerError` before anything is sent.
+
+Refusals are plain `SignerError`s with a `code`: `ErrorCodes.AssetInSet`
+(HTTP 409) for an asset the node's ASA set already has, built in or added;
+`ErrorCodes.NotFound` (HTTP 404) for one the algod does not have;
+`ErrorCodes.BadRequest` (HTTP 400) for a missing network or asset ID, or a
+network the node has no chain for; `ErrorCodes.RateLimited` (HTTP 429) past
+20 lookups a minute per agent, where every lookup that passes the request
+checks counts, one the signer then refuses included; and
+`ErrorCodes.Unavailable` (HTTP 503) for any other failed read. The signer
+bounds its read at 15 seconds; the SDK waits up to 30.
 
 ### Sign One Transaction
 
@@ -1499,6 +1569,18 @@ is not a valid rekey target.
 means another aplane key on the node holds the label a generation or its
 preparation gave. A generation whose answer was lost may hold it, so list the
 keys before choosing another label.
+
+`ErrorCodes.PolicySnapshotChanged` (`policy_snapshot_changed`, HTTP 409, a
+plain `SignerError`) means a policy read pinned to a snapshot the node's
+policy has moved on from; read the policy context again.
+
+`ErrorCodes.AssetInSet` (`asset_in_set`, HTTP 409, a plain `SignerError`)
+means an asset lookup named an asset the node's ASA set already has; nothing
+was read.
+
+`ErrorCodes.RateLimited` (`rate_limited`, HTTP 429, a plain `SignerError`)
+means the caller is past its budget, 20 asset lookups a minute; it is
+temporary, so retry when the minute is over.
 
 Example:
 

@@ -171,6 +171,11 @@ func TestGoSDKContractFixturesRoundTrip(t *testing.T) {
 		{"admin_generate_response_component.json", assertSDKContractRoundTrip[GenerateResult]},
 		{"admin_generate_prepare_response_plain_host.json", assertSDKContractRoundTrip[GeneratePreparation]},
 		{"cosigners_response.json", assertSDKContractRoundTrip[cosignersResponse]},
+		{"policy_context_response.json", assertSDKContractRoundTrip[PolicyContext]},
+		{"policy_document_response_default.json", assertSDKContractRoundTrip[PolicyDocument]},
+		{"policy_document_response_own.json", assertSDKContractRoundTrip[PolicyDocument]},
+		{"asset_lookup_request.json", assertSDKContractRoundTrip[assetLookupRequest]},
+		{"asset_lookup_response.json", assertSDKContractRoundTrip[assetLookupResponse]},
 		{"admin_delete_response_success.json", assertSDKContractRoundTrip[deleteKeyResponse]},
 		{"cancel_sign_request.json", assertSDKContractRoundTrip[CancelSignRequest]},
 		{"cancel_sign_response_not_found.json", assertSDKContractRoundTrip[CancelSignResponse]},
@@ -398,6 +403,9 @@ func TestGoSDKContractStatusMetadata(t *testing.T) {
 	if resp.Role != "agent" {
 		t.Fatalf("Role = %q, want agent", resp.Role)
 	}
+	if resp.AgentChanges != "review" {
+		t.Fatalf("AgentChanges = %q, want review", resp.AgentChanges)
+	}
 	if !strings.Contains(resp.BuildVersion, "v0.30.0") {
 		t.Fatalf("BuildVersion = %q, want v0.30.0 fixture", resp.BuildVersion)
 	}
@@ -600,6 +608,77 @@ func TestGoSDKContractCosigners(t *testing.T) {
 	}
 }
 
+// An asset whose chain no token names on the node has no network.
+func TestGoSDKContractPolicyContext(t *testing.T) {
+	var resp PolicyContext
+	readContractMetadata(t, "policy_context_response.json", &resp)
+	if resp.NodeRole != "signer" || resp.RulesVersion != 1 {
+		t.Fatalf("policy context = %+v", resp)
+	}
+	wantNetworks := []PolicyNetwork{
+		{Network: "mainnet", GenesisHash: "wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8="},
+		{Network: "testnet", GenesisHash: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="},
+	}
+	if !reflect.DeepEqual(resp.Networks, wantNetworks) {
+		t.Fatalf("networks = %+v, want %+v", resp.Networks, wantNetworks)
+	}
+	wantAssets := []PolicyAsset{
+		{Network: "mainnet", GenesisHash: "wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=", AssetID: 31566704,
+			Name: "USDC", UnitName: "USDC", Decimals: 6, Origin: "builtin"},
+		{GenesisHash: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=", AssetID: 12345,
+			Name: "Widget", UnitName: "WDG", Decimals: 2, Origin: "operator"},
+	}
+	if !reflect.DeepEqual(resp.Assets, wantAssets) {
+		t.Fatalf("assets = %+v, want %+v", resp.Assets, wantAssets)
+	}
+	if resp.ContextSHA256 != strings.Repeat("1", 64) || resp.PolicySetSHA256 != strings.Repeat("2", 64) ||
+		resp.SnapshotSHA256 != strings.Repeat("3", 64) {
+		t.Fatalf("digests = %q, %q, %q", resp.ContextSHA256, resp.PolicySetSHA256, resp.SnapshotSHA256)
+	}
+}
+
+// A policy document is the stored text, whose SHA-256 the answer carries.
+func TestGoSDKContractPolicyDocuments(t *testing.T) {
+	for _, tc := range []struct {
+		fixture, selector, source string
+	}{
+		{"policy_document_response_default.json", "default", "default"},
+		{"policy_document_response_own.json", "CEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEIRCEI7JH2AYM", "own"},
+	} {
+		var resp PolicyDocument
+		readContractMetadata(t, tc.fixture, &resp)
+		if resp.Selector != tc.selector || resp.Source != tc.source || resp.SnapshotSHA256 != strings.Repeat("3", 64) {
+			t.Fatalf("%s = %+v", tc.fixture, resp)
+		}
+		digest := sha256.Sum256([]byte(resp.Document))
+		if hex.EncodeToString(digest[:]) != resp.SHA256 {
+			t.Fatalf("%s sha256 = %s, want the document's digest", tc.fixture, resp.SHA256)
+		}
+		if !strings.Contains(resp.Document, `"format": "aplane.policy.v1"`) {
+			t.Fatalf("%s document = %q", tc.fixture, resp.Document)
+		}
+	}
+}
+
+func TestGoSDKContractAssetLookup(t *testing.T) {
+	var request assetLookupRequest
+	readContractMetadata(t, "asset_lookup_request.json", &request)
+	if request != (assetLookupRequest{Network: "testnet", AssetID: 12345}) {
+		t.Fatalf("asset lookup request = %+v", request)
+	}
+	var resp assetLookupResponse
+	readContractMetadata(t, "asset_lookup_response.json", &resp)
+	creator := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY5HFKQ"
+	want := AssetObservation{
+		Network: "testnet", GenesisHash: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=", AssetID: 12345,
+		Name: "Widget", UnitName: "WDG", Decimals: 2, Total: "18446744073709551615",
+		URL: "https://example.com/widget", Creator: creator, Manager: creator,
+	}
+	if resp.Asset != want {
+		t.Fatalf("asset = %+v, want %+v", resp.Asset, want)
+	}
+}
+
 func TestGoSDKMapsTemplateProvenanceFields(t *testing.T) {
 	raw := []byte(`{
 		"keys": [{
@@ -714,6 +793,9 @@ func signerAPIErrorCodes(t *testing.T) []string {
 		ErrCodeRotatingWindowNotCurrent,
 		ErrCodeRekeyTargetNotValid,
 		ErrCodeLabelInUse,
+		ErrCodePolicySnapshotChanged,
+		ErrCodeAssetInSet,
+		ErrCodeRateLimited,
 	}
 }
 

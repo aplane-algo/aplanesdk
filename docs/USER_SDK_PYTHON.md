@@ -741,7 +741,10 @@ process-local signal to refresh `list_keys(refresh=True)` only when the loaded
 keyset changes. Do not treat it as durable across apsigner restarts.
 
 `role` is the caller's role, the role its SSH key is enrolled in: `client` or
-`agent`. See [Generate As An Agent](#generate-as-an-agent).
+`agent`. See [Generate As An Agent](#generate-as-an-agent). `agent_changes` is
+the node's setting for how a change an enrolled agent files takes effect:
+`review` (the operator approves each) or `direct`. A setting, not policy, it
+is reported while the signer is locked too.
 
 The SDK also uses `approval_wait_seconds` to size `/sign` deadlines. If
 discovery fails or the field is missing or out of range, signing falls back
@@ -911,9 +914,12 @@ which depends on a spending key that does not exist yet, and grants nothing:
 ### Generate As An Agent
 
 A key enrolled in the agent role (`StatusResponse.role` is `agent`) reaches
-only `/status`, `/keys`, `/keytypes`, `/cosigners`, `/admin/generate` and
-`/admin/generate/prepare`: `get_status()`, `list_keys()`, `list_key_types()`,
-`list_cosigners()`, `generate_key()` and `prepare_generate_key()`.
+only `/status`, `/keys`, `/keytypes`, `/cosigners`, `/admin/generate`,
+`/admin/generate/prepare`, the policy reads under `/policy/` and
+`/assets/lookup`: `get_status()`, `list_keys()`, `list_key_types()`,
+`list_cosigners()`, `generate_key()`, `prepare_generate_key()`,
+`get_policy_context()`, `get_default_policy()`, `get_key_policy()` and
+`lookup_asset()`.
 
 ```python
 for cosigner in client.list_cosigners():
@@ -930,6 +936,70 @@ An agent's generation, and its preparation, must give a label, and names a
 cosigner only by Witness Key ID in the `cosigner` parameter: a
 `cosigner_public_key` parameter or a reference name is refused with a
 `SignerError` whose `code` is `ERR_CODE_BAD_REQUEST` (HTTP 400).
+
+### Read Policy As An Agent
+
+```python
+context = client.get_policy_context()
+document = client.get_key_policy(address, snapshot=context.snapshot_sha256)
+print(document.source, document.sha256)
+print(document.document)
+```
+
+`get_policy_context()` returns the context the node evaluates policy in, as a
+`PolicyContext`: its `node_role`, `rules_version`, `networks` (`PolicyNetwork`
+objects, each token and its base64 genesis hash), `assets` (`PolicyAsset`
+objects, the node's effective ASA set, each with `origin` `builtin` or
+`operator`, and a `network` only when a token names its chain), and the three
+digests a policy change names as its base, `context_sha256`,
+`policy_set_sha256` and `snapshot_sha256`, read together.
+
+`get_default_policy(snapshot=None)` returns the node default, and
+`get_key_policy(selector, snapshot=None)` the document that governs a key the
+node holds, named by its address on a signer or its Witness Key ID on a
+cosigner (the SDK escapes it into the path). Each returns a `PolicyDocument`:
+`selector`, `source` (`own` for the key's own document, `default` when the
+node default governs it), `document`, the document's exact stored text, which
+the SDK does not parse, its `sha256`, and the `snapshot_sha256` it was read
+at. A `snapshot_sha256` from the context pins the read, and when the node's
+policy, ASA set or network mapping has changed since, it is refused with a
+`SignerError` whose `code` is `ERR_CODE_POLICY_SNAPSHOT_CHANGED` (HTTP 409):
+read the context again. A snapshot that is not a SHA-256 digest in hex is
+`ERR_CODE_BAD_REQUEST` (HTTP 400).
+
+An agent reads the policy only of keys it generated (`KeyInfo.generated_by` is
+its own principal): any other key is refused with a plain `SignerError` whose
+`code` is `ERR_CODE_FORBIDDEN` (HTTP 403), and a key the node does not hold
+with `ERR_CODE_NOT_FOUND` (HTTP 404). A client's request to any of the three
+is refused with `ERR_CODE_FORBIDDEN`. A locked signer raises
+`SignerUnavailableError`.
+
+### Look Up An Asset
+
+```python
+asset = client.lookup_asset("testnet", 12345)
+print(asset.name, asset.unit_name, asset.decimals, int(asset.total))
+```
+
+`lookup_asset(network, asset_id)` asks the node's own algod for the network
+about an asset the node's ASA set could add, and returns what it reports as an
+`AssetObservation`: `network`, `genesis_hash`, `asset_id`, `name`,
+`unit_name`, `decimals`, `total`, `default_frozen`, `url`, `creator`,
+`manager`, `reserve`, `freeze` and `clawback`. `total` is the supply in base
+units as a decimal string, as the signer sends it, since totals reach 2^64-1;
+`int(asset.total)` reads it. The node keeps nothing: the observation is yours
+to show, and adding the asset reads it again. An `asset_id` that is not an
+integer from 0 to 2^64-1 raises `ValueError` before anything is sent.
+
+Refusals are plain `SignerError`s with a `code`: `ERR_CODE_ASSET_IN_SET` (HTTP
+409) for an asset the node's ASA set already has, built in or added;
+`ERR_CODE_NOT_FOUND` (HTTP 404) for one the algod does not have;
+`ERR_CODE_BAD_REQUEST` (HTTP 400) for a missing network or asset ID, or a
+network the node has no chain for; `ERR_CODE_RATE_LIMITED` (HTTP 429) past 20
+lookups a minute per agent, where every lookup that passes the request checks
+counts, one the signer then refuses included; and `ERR_CODE_UNAVAILABLE`
+(HTTP 503) for any other failed read. The signer bounds its read at 15
+seconds; the SDK waits up to 30.
 
 ### Sign One Transaction
 
@@ -1542,6 +1612,18 @@ is not a valid rekey target.
 means another aplane key on the node holds the label a generation or its
 preparation gave. A generation whose answer was lost may hold it, so list the
 keys before choosing another label.
+
+`ERR_CODE_POLICY_SNAPSHOT_CHANGED` (`policy_snapshot_changed`, HTTP 409, a
+plain `SignerError`) means a policy read pinned to a snapshot the node's
+policy has moved on from; read the policy context again.
+
+`ERR_CODE_ASSET_IN_SET` (`asset_in_set`, HTTP 409, a plain `SignerError`)
+means an asset lookup named an asset the node's ASA set already has; nothing
+was read.
+
+`ERR_CODE_RATE_LIMITED` (`rate_limited`, HTTP 429, a plain `SignerError`)
+means the caller is past its budget, 20 asset lookups a minute; it is
+temporary, so retry when the minute is over.
 
 A submission you make yourself with algosdk raises algosdk's own errors.
 

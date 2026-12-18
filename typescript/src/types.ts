@@ -442,6 +442,11 @@ export interface StatusResponse {
   nodeRole?: string;
   /** The caller's role, the role its SSH key is enrolled in: "client" or "agent" */
   role?: string;
+  /**
+   * How a change an enrolled agent files takes effect on this node: "review"
+   * (the operator approves each) or "direct", when reported
+   */
+  agentChanges?: string;
   /** Signer build version, when reported */
   buildVersion?: string;
   /** Current lock state: "locked", "unlocked", or "unknown" */
@@ -674,6 +679,86 @@ export interface CosignerReference {
   componentKeyType: string;
   /** The Witness Key ID, as HostCosignerInfo carries it for an account that embeds the key */
   componentKeyId: string;
+}
+
+/**
+ * The context the node evaluates policy in (GET /policy/context), and the
+ * digests a change names as the base it was written against. The three
+ * digests are read together.
+ */
+export interface PolicyContext {
+  nodeRole: string;
+  rulesVersion: number;
+  networks: PolicyNetwork[];
+  /** The node's effective ASA set, built in and added by the operator */
+  assets: PolicyAsset[];
+  contextSha256: string;
+  policySetSha256: string;
+  /** The node's policy snapshot, which getDefaultPolicy and getKeyPolicy take to pin a read */
+  snapshotSha256: string;
+}
+
+/** One network token the node maps to a chain. */
+export interface PolicyNetwork {
+  network: string;
+  /** The chain's genesis hash, base64 */
+  genesisHash: string;
+}
+
+/** One entry of the node's ASA set. */
+export interface PolicyAsset {
+  /** The token that names the asset's chain on this node now, absent when no token does */
+  network?: string;
+  genesisHash: string;
+  assetId: number;
+  name: string;
+  unitName: string;
+  decimals: number;
+  /** "builtin" or "operator" */
+  origin: string;
+}
+
+/**
+ * The aplane.policy.v1 document that governs (GET /policy/default and
+ * GET /policy/keys/{selector}), exactly as stored.
+ */
+export interface PolicyDocument {
+  /** The key read, or "default" for the node default */
+  selector: string;
+  /** "own" when the key has a document of its own, or "default" when the node default governs it */
+  source: string;
+  /** The document's exact text, unparsed */
+  document: string;
+  /** SHA-256 of the document, hex */
+  sha256: string;
+  /** The node's policy snapshot the document was read at */
+  snapshotSha256: string;
+}
+
+/**
+ * What the node's own algod reports for an asset (POST /assets/lookup). The
+ * node keeps nothing and never takes one back from a caller: adding the
+ * asset reads it again.
+ */
+export interface AssetObservation {
+  network: string;
+  genesisHash: string;
+  assetId: number;
+  name: string;
+  unitName: string;
+  decimals: number;
+  /**
+   * The asset's total supply in base units, a decimal string: totals reach
+   * 2^64-1, past what a number keeps exactly. `BigInt(total)` reads it.
+   */
+  total: string;
+  defaultFrozen: boolean;
+  url?: string;
+  creator: string;
+  manager?: string;
+  reserve?: string;
+  freeze?: string;
+  clawback?: string;
 }
 
 /**
@@ -1363,6 +1448,21 @@ export const ErrorCodes = {
    * the keys before choosing another label.
    */
   LabelInUse: "label_in_use",
+  /**
+   * 409: a policy read named a snapshot the node has moved on from: its
+   * policy, ASA set or network mapping changed. Read the policy context again.
+   */
+  PolicySnapshotChanged: "policy_snapshot_changed",
+  /**
+   * 409: an asset lookup named an asset the node's ASA set already has, built
+   * in or added. Nothing was read.
+   */
+  AssetInSet: "asset_in_set",
+  /**
+   * 429, temporary: the caller is past its budget for the operation, such as
+   * 20 asset lookups a minute. Retry later.
+   */
+  RateLimited: "rate_limited",
   Internal: "internal",
 } as const;
 

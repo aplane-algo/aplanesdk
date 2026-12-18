@@ -1,0 +1,7 @@
+{
+  "selector": "default",
+  "source": "default",
+  "document": "{\n  \"format\": \"aplane.policy.v1\",\n  \"role\": \"signer\",\n  \"key\": \"default\",\n  \"rekeys\": \"reject_foreign_rekey\",\n  \"reject_close_remainder\": false,\n  \"reject_asset_close\": false,\n  \"reject_clawback\": false,\n  \"always_review_warnings\": true,\n  \"auto_approve_self_noop_transfer\": false,\n  \"max_fee_microalgos\": \"0\",\n  \"transaction_types\": { \"*\": \"allow\" },\n  \"transfer_policy\": {\n    \"on_no_route\": \"operator_default\",\n    \"close_on_no_route\": \"operator_default\",\n    \"clawback_on_no_route\": \"operator_default\",\n    \"routes\": [\n      {\n        \"id\": \"self-transfer\",\n        \"description\": \"Any account may send any asset to itself\",\n        \"networks\": [\"*\"],\n        \"sources\": [\"*\"],\n        \"assets\": [\"*\"],\n        \"destinations\": [\"self\"]\n      }\n    ]\n  }\n}\n",
+  "sha256": "bc6dc0d95449fb320074ea374738169f6bfd82140b5a72d6b86d2e7a96e8b9de",
+  "snapshot_sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+}

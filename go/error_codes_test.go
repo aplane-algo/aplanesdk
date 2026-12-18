@@ -166,6 +166,47 @@ func TestLabelInUseCodeIsKeptOnAPIError(t *testing.T) {
 	})
 }
 
+// policy_snapshot_changed, asset_in_set and rate_limited are codes the SDK
+// knows: each is returned as an *APIError that keeps the code and the
+// signer's message, so a caller can read the context again, skip an asset
+// the set already has, or retry a lookup later.
+func TestPolicyAndLookupCodesAreKeptOnAPIError(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+		call   func(*SignerClient) error
+	}{
+		{"policy snapshot changed", http.StatusConflict, ErrCodePolicySnapshotChanged, func(c *SignerClient) error {
+			_, err := c.GetDefaultPolicy(strings.Repeat("3", 64))
+			return err
+		}},
+		{"asset in set", http.StatusConflict, ErrCodeAssetInSet, func(c *SignerClient) error {
+			_, err := c.LookupAsset("mainnet", 31566704)
+			return err
+		}},
+		{"rate limited", http.StatusTooManyRequests, ErrCodeRateLimited, func(c *SignerClient) error {
+			_, err := c.LookupAsset("testnet", 12345)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const message = "refused by the signer"
+			client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+				writeCodedError(w, tc.status, tc.code, message)
+			})
+			defer server.Close()
+			var apiErr *APIError
+			if err := tc.call(client); !errors.As(err, &apiErr) {
+				t.Fatalf("expected *APIError, got: %v", err)
+			}
+			if apiErr.Code != tc.code || apiErr.StatusCode != tc.status || apiErr.Message != message {
+				t.Fatalf("APIError = %+v, want %s %d with the signer's message", apiErr, tc.code, tc.status)
+			}
+		})
+	}
+}
+
 func TestRequestComponents_CosignerKeyOnDenyAllDefaultIsRejected(t *testing.T) {
 	witnessKeyID := strings.Repeat("A", 52)
 	calls := 0

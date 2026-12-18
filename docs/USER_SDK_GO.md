@@ -668,7 +668,10 @@ loaded keyset changes. Do not treat it as a durable version across apsigner
 restarts.
 
 `Role` is the caller's role, the role its SSH key is enrolled in: `client` or
-`agent`. See [Generate As An Agent](#generate-as-an-agent).
+`agent`. See [Generate As An Agent](#generate-as-an-agent). `AgentChanges` is
+the node's setting for how a change an enrolled agent files takes effect:
+`review` (the operator approves each) or `direct`. A setting, not policy, it
+is reported while the signer is locked too.
 
 The SDK also uses `ApprovalWaitSeconds` to size `/sign` deadlines. If discovery
 fails or the field is missing or out of range, signing falls back to a
@@ -833,9 +836,11 @@ depends on a spending key that does not exist yet, and grants nothing:
 ### Generate As An Agent
 
 A key enrolled in the agent role (`StatusResponse.Role` is `agent`) reaches
-only `/status`, `/keys`, `/keytypes`, `/cosigners`, `/admin/generate` and
-`/admin/generate/prepare`: `GetStatus`, `ListKeys`, `ListKeyTypes`,
-`ListCosigners`, `GenerateKey` and `PrepareGenerateKey`.
+only `/status`, `/keys`, `/keytypes`, `/cosigners`, `/admin/generate`,
+`/admin/generate/prepare`, the policy reads under `/policy/` and
+`/assets/lookup`: `GetStatus`, `ListKeys`, `ListKeyTypes`, `ListCosigners`,
+`GenerateKey`, `PrepareGenerateKey`, `GetPolicyContext`, `GetDefaultPolicy`,
+`GetKeyPolicy` and `LookupAsset`.
 
 ```go
 cosigners, err := client.ListCosigners()
@@ -857,6 +862,79 @@ An agent's generation, and its preparation, must give a label, and names a
 cosigner only by Witness Key ID in the `cosigner` parameter: a
 `cosigner_public_key` parameter or a reference name is refused with
 `ErrCodeBadRequest` (HTTP 400).
+
+### Read Policy As An Agent
+
+```go
+policyContext, err := client.GetPolicyContext()
+if err != nil {
+	return err
+}
+document, err := client.GetKeyPolicy(address, policyContext.SnapshotSHA256)
+if err != nil {
+	return err
+}
+fmt.Println(document.Source, document.SHA256)
+fmt.Println(document.Document)
+```
+
+`GetPolicyContext` returns the context the node evaluates policy in, as a
+`*aplane.PolicyContext`: its `NodeRole`, `RulesVersion`, `Networks` (each
+token and its base64 genesis hash), `Assets` (the node's effective ASA set,
+each with `Origin` `builtin` or `operator`, and a `Network` only when a token
+names its chain), and the three digests a policy change names as its base,
+`ContextSHA256`, `PolicySetSHA256` and `SnapshotSHA256`, read together.
+
+`GetDefaultPolicy(snapshot)` returns the node default, and
+`GetKeyPolicy(selector, snapshot)` the document that governs a key the node
+holds, named by its address on a signer or its Witness Key ID on a cosigner
+(the SDK escapes it into the path). Each returns a `*aplane.PolicyDocument`:
+`Selector`, `Source` (`own` for the key's own document, `default` when the
+node default governs it), `Document`, the document's exact stored text, which
+the SDK does not parse, its `SHA256`, and the `SnapshotSHA256` it was read at.
+Pass `""` as the snapshot for the current document; a `SnapshotSHA256` from
+the context pins the read, and when the node's policy, ASA set or network
+mapping has changed since, it is refused with `ErrCodePolicySnapshotChanged`
+(HTTP 409): read the context again. A snapshot that is not a SHA-256 digest in
+hex is `ErrCodeBadRequest` (HTTP 400).
+
+An agent reads the policy only of keys it generated (`KeyInfo.GeneratedBy` is
+its own principal): any other key is refused with an `*aplane.APIError` whose
+`Code` is `ErrCodeForbidden` (HTTP 403), and a key the node does not hold with
+`ErrCodeNotFound` (HTTP 404). A client's request to any of the three is
+refused with `ErrCodeForbidden`. A locked signer is `ErrSignerLocked`.
+
+### Look Up An Asset
+
+```go
+asset, err := client.LookupAsset("testnet", 12345)
+if err != nil {
+	return err
+}
+total, ok := new(big.Int).SetString(asset.Total, 10)
+fmt.Println(asset.Name, asset.UnitName, asset.Decimals, total, ok)
+```
+
+`LookupAsset` asks the node's own algod for the network about an asset the
+node's ASA set could add, and returns what it reports as an
+`*aplane.AssetObservation`: `Network`, `GenesisHash`, `AssetID`, `Name`,
+`UnitName`, `Decimals`, `Total`, `DefaultFrozen`, `URL`, `Creator`, `Manager`,
+`Reserve`, `Freeze` and `Clawback`. `Total` is the supply in base units as a
+decimal string, since totals reach 2^64-1; parse it with `strconv.ParseUint`
+or `math/big`. The node keeps nothing: the observation is yours to show, and
+adding the asset reads it again.
+
+Refusals are `*aplane.APIError`s with a code: `ErrCodeAssetInSet` (HTTP 409)
+for an asset the node's ASA set already has, built in or added;
+`ErrCodeNotFound` (HTTP 404) for one the algod does not have, which also
+matches `ErrKeyNotFound` with `errors.Is`, so branch on the code;
+`ErrCodeBadRequest` (HTTP 400) for a missing network or asset ID, or a network
+the node has no chain for; and `ErrCodeRateLimited` (HTTP 429) past 20
+lookups a minute per agent, where every lookup that passes the request checks
+counts, one the signer then refuses included. Any other failed read is
+`ErrCodeUnavailable` (HTTP 503), also a `*aplane.APIError`: here it means the
+node's algod did not answer, not that the signer is down. The signer bounds
+its read at 15 seconds; the SDK waits up to 30.
 
 ### Sign One Transaction
 
@@ -1484,6 +1562,18 @@ that is not a valid rekey target.
 means another aplane key on the node holds the label a generation or its
 preparation gave. A generation whose answer was lost may hold it, so list the
 keys before choosing another label.
+
+`aplane.ErrCodePolicySnapshotChanged` (`policy_snapshot_changed`, HTTP 409, an
+`*aplane.APIError`) means a policy read pinned to a snapshot the node's policy
+has moved on from; read the policy context again.
+
+`aplane.ErrCodeAssetInSet` (`asset_in_set`, HTTP 409, an `*aplane.APIError`)
+means an asset lookup named an asset the node's ASA set already has; nothing
+was read.
+
+`aplane.ErrCodeRateLimited` (`rate_limited`, HTTP 429, an `*aplane.APIError`)
+means the caller is past its budget, 20 asset lookups a minute; it is
+temporary, so retry when the minute is over.
 
 Example:
 
