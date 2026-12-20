@@ -166,6 +166,34 @@ func TestLabelInUseCodeIsKeptOnAPIError(t *testing.T) {
 	})
 }
 
+// A deletion the signer refuses is an *APIError that keeps the code and the
+// message, which says what an operator can do.
+func TestDeleteKeyRefusalsKeepTheirCode(t *testing.T) {
+	for _, tc := range []struct {
+		fixture, code string
+		status        int
+	}{
+		{"error_response_key_delete_refused.json", ErrCodeKeyDeleteRefused, http.StatusForbidden},
+		{"error_response_deleted_archive_full.json", ErrCodeDeletedArchiveFull, http.StatusConflict},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			var refusal ErrorResponse
+			readContractMetadata(t, tc.fixture, &refusal)
+			client, server := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+				writeCodedError(w, tc.status, refusal.Code, refusal.Error)
+			})
+			defer server.Close()
+			var apiErr *APIError
+			if err := client.DeleteKey("TESTADDR"); !errors.As(err, &apiErr) {
+				t.Fatalf("expected *APIError, got: %v", err)
+			}
+			if apiErr.Code != tc.code || apiErr.StatusCode != tc.status || apiErr.Message != refusal.Error {
+				t.Fatalf("APIError = %+v, want %s %d with the signer's message", apiErr, tc.code, tc.status)
+			}
+		})
+	}
+}
+
 func TestRequestComponents_CosignerKeyOnDenyAllDefaultIsRejected(t *testing.T) {
 	witnessKeyID := strings.Repeat("A", 52)
 	calls := 0

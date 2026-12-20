@@ -7,7 +7,7 @@
   "keyset_revision": 9,
   "approval_wait_seconds": 60,
   "notes": [
-    "rotating account ROTATINGADDR000000000000000000000000000000000000000000000: authorizer STAGEADDR00000000000000000000000000000000000000000000000000 is not a stage within the 5120 stages this signer has cached; the last automatic search stopped: allowance exhausted after 1024 stages; run `rotate recover` if the account was advanced elsewhere, or delete the key if it was exited"
+    "rotating account ROTATINGADDR000000000000000000000000000000000000000000000: authorizer STAGEADDR00000000000000000000000000000000000000000000000000 is not among the 5120 stage addresses this signer has cached; the last automatic search stopped: allowance exhausted after 1024 stages; an operator can run `apadmin rotate recover` if the account was advanced elsewhere, or `apadmin key delete` if it was exited"
   ],
   "rotating": [
     {
@@ -61,6 +61,30 @@
         "lookup": {
           "outcome": "unavailable"
         }
+      },
+      "preparation": "locating"
+    },
+    {
+      "account": "ROTATINGADDR333333333333333333333333333333333333333333333",
+      "authorizer": "STAGEADDR33333333333333333333333333333333333333333333333333",
+      "round": 123456,
+      "classification": "unknown",
+      "cached_entries": 9002,
+      "recovery": {
+        "active": true,
+        "kind": "operator",
+        "grant_id": 7,
+        "stages_charged": 4,
+        "max_stages": 4096,
+        "active_seconds": 1,
+        "hint": 10000,
+        "found_stage": 10002,
+        "stopped": "found",
+        "stopped_kind": "operator",
+        "stopped_grant_id": 6,
+        "stopped_stage": 9000,
+        "allowance_spent": 0,
+        "allowance_max": 1024
       },
       "preparation": "locating"
     }

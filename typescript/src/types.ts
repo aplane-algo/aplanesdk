@@ -486,7 +486,7 @@ export interface RotatingAccountStatus {
 /**
  * A rotating account's stage recovery: the active grant, why the last one
  * stopped, and the per-unlock automatic allowance. Wire shape only;
- * recovery is an operator action.
+ * recovery is the operator's, with `apadmin rotate recover`.
  */
 export interface RotatingRecoveryStatus {
   active: boolean;
@@ -538,29 +538,6 @@ export interface RotatingStageLookupStatus {
   /** The spend that was read, when one was. */
   tx_id?: string;
   round?: number;
-}
-
-/**
- * Request payload for POST /admin/rotating/recover: start ("start", with an
- * optional stage hint, window, stage budget and timeout) or cancel
- * ("cancel") a bounded search for a rotating account's live stage. Wire
- * shape only.
- */
-export interface RotatingRecoverRequest {
-  account: string;
-  action: string;
-  stage?: number;
-  window?: number;
-  max_stages?: number;
-  timeout_seconds?: number;
-}
-
-/** Response payload for POST /admin/rotating/recover. */
-export interface RotatingRecoverResponse {
-  account: string;
-  action: string;
-  grant_id?: number;
-  recovery: RotatingRecoveryStatus;
 }
 
 /**
@@ -1356,6 +1333,19 @@ export const ErrorCodes = {
    * the keys before choosing another label.
    */
   LabelInUse: "label_in_use",
+  /**
+   * 403: the key is not this client's to delete. It was not created over this
+   * connection, was written again since, or has a policy or source tokens of
+   * its own. The message says which; only an operator can delete it, with
+   * `apadmin key delete`.
+   */
+  KeyDeleteRefused: "key_delete_refused",
+  /**
+   * 409, temporary: the signer's archive of deleted keys has no room left for
+   * a client's deletion until an operator makes some with
+   * `apadmin archive prune`. The key is still there.
+   */
+  DeletedArchiveFull: "deleted_archive_full",
   Internal: "internal",
 } as const;
 

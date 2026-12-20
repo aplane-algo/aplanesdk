@@ -231,6 +231,15 @@ ERR_CODE_REKEY_TARGET_NOT_VALID = "rekey_target_not_valid"
 # node holds. A generation whose answer was lost may hold it, so list the keys
 # before choosing another label.
 ERR_CODE_LABEL_IN_USE = "label_in_use"
+# 403: the key is not this client's to delete. It was not created over this
+# connection, was written again since, or has a policy or source tokens of its
+# own. The message says which; only an operator can delete it, with
+# `apadmin key delete`.
+ERR_CODE_KEY_DELETE_REFUSED = "key_delete_refused"
+# 409, temporary: the signer's archive of deleted keys has no room left for a
+# client's deletion until an operator makes some with `apadmin archive prune`.
+# The key is still there.
+ERR_CODE_DELETED_ARCHIVE_FULL = "deleted_archive_full"
 
 
 class SignerError(Exception):
@@ -1606,7 +1615,7 @@ class RotatingStageLookupStatus:
 class RotatingRecoveryStatus:
     """A rotating account's stage recovery: the active grant, why the last
     one stopped, and the per-unlock automatic allowance. Wire shape only;
-    recovery is an operator action."""
+    recovery is the operator's, with `apadmin rotate recover`."""
 
     active: bool = False
     kind: str = ""
@@ -1649,37 +1658,6 @@ class RotatingAccountStatus:
     # Empty when the signer did not report readiness.
     preparation: str = ""
     recovery: Optional[RotatingRecoveryStatus] = None
-
-    def __post_init__(self) -> None:
-        if isinstance(self.recovery, dict):
-            self.recovery = RotatingRecoveryStatus(
-                **_declared_fields(RotatingRecoveryStatus, self.recovery)
-            )
-
-
-@dataclass
-class RotatingRecoverRequest:
-    """Request payload for POST /admin/rotating/recover: start ("start",
-    with an optional stage hint, window, stage budget and timeout) or cancel
-    ("cancel") a bounded search for a rotating account's live stage. Wire
-    shape only."""
-
-    account: str
-    action: str
-    stage: Optional[int] = None
-    window: int = 0
-    max_stages: int = 0
-    timeout_seconds: int = 0
-
-
-@dataclass
-class RotatingRecoverResponse:
-    """Response payload for POST /admin/rotating/recover."""
-
-    account: str
-    action: str
-    recovery: RotatingRecoveryStatus
-    grant_id: int = 0
 
     def __post_init__(self) -> None:
         if isinstance(self.recovery, dict):
@@ -6828,10 +6806,29 @@ class SignerClient:
 
     def delete_key(self, address: str) -> None:
         """
-        Delete a key from the signer.
+        Delete a temporary key: one this client generated over the connection
+        it still holds.
+
+        The signer forgets which keys a connection created when it closes, so
+        delete before close(); a new client, even with the same SSH key,
+        cannot. It refuses a key created over any other connection, one with a
+        policy or source tokens of its own, and a generic LogicSig such as an
+        HTLC that was made again or restored since. Those are the operator's
+        to delete, with `apadmin key delete`.
+
+        Deleting moves no funds and the signer checks nothing on chain. Close
+        the account out first: what is left in it, or in an account rekeyed to
+        it, cannot be spent, and no command takes a deleted key back.
 
         Args:
             address: Algorand address of the key to delete
+
+        Raises:
+            KeyDeletionError: the signer holds no such key
+            SignerError: with code ERR_CODE_KEY_DELETE_REFUSED for a key that
+                is not this client's to delete, or
+                ERR_CODE_DELETED_ARCHIVE_FULL when the operator must make room
+                first
         """
         try:
             resp = self.session.delete(

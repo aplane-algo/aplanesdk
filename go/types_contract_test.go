@@ -175,12 +175,11 @@ func TestGoSDKContractFixturesRoundTrip(t *testing.T) {
 		{"cancel_sign_response_not_found.json", assertSDKContractRoundTrip[CancelSignResponse]},
 		{"cancel_sign_response_success.json", assertSDKContractRoundTrip[CancelSignResponse]},
 		{"error_response.json", assertSDKContractRoundTrip[ErrorResponse]},
+		{"error_response_deleted_archive_full.json", assertSDKContractRoundTrip[ErrorResponse]},
+		{"error_response_key_delete_refused.json", assertSDKContractRoundTrip[ErrorResponse]},
 		{"health_response_ready.json", assertSDKContractRoundTrip[HealthResponse]},
 		{"status_response_ready.json", assertSDKContractRoundTrip[StatusResponse]},
 		{"status_response_rotating.json", assertSDKContractRoundTrip[StatusResponse]},
-		{"rotating_recover_request.json", assertSDKContractRoundTrip[RotatingRecoverRequest]},
-		{"rotating_recover_response.json", assertSDKContractRoundTrip[RotatingRecoverResponse]},
-		{"rotating_recover_response_lookup.json", assertSDKContractRoundTrip[RotatingRecoverResponse]},
 	}
 
 	for _, tt := range tests {
@@ -193,8 +192,8 @@ func TestGoSDKContractFixturesRoundTrip(t *testing.T) {
 func TestGoSDKContractRotatingStageLookup(t *testing.T) {
 	var status StatusResponse
 	readContractMetadata(t, "status_response_rotating.json", &status)
-	if len(status.Rotating) != 3 {
-		t.Fatalf("rotating entries = %d, want 3", len(status.Rotating))
+	if len(status.Rotating) != 4 {
+		t.Fatalf("rotating entries = %d, want 4", len(status.Rotating))
 	}
 	stopped := status.Rotating[0].Recovery
 	if stopped == nil || stopped.Lookup == nil || stopped.Lookup.Outcome != "candidate" ||
@@ -210,13 +209,12 @@ func TestGoSDKContractRotatingStageLookup(t *testing.T) {
 		active.Lookup.Stage != nil || active.Lookup.Probe != "" || active.Lookup.TxID != "" || active.Lookup.Round != 0 {
 		t.Fatalf("active grant's lookup = %+v", active)
 	}
-
-	var cancelled RotatingRecoverResponse
-	readContractMetadata(t, "rotating_recover_response_lookup.json", &cancelled)
-	if cancelled.Action != "cancel" || cancelled.Recovery.Lookup == nil ||
-		cancelled.Recovery.Lookup.Probe != "already_cached" || cancelled.Recovery.Lookup.Stage == nil ||
-		*cancelled.Recovery.Lookup.Stage != 418 {
-		t.Fatalf("cancelled grant = %+v", cancelled)
+	operator := status.Rotating[3].Recovery
+	if operator == nil || operator.Kind != "operator" || operator.GrantID != 7 || operator.Lookup != nil ||
+		operator.Hint == nil || *operator.Hint != 10000 ||
+		operator.FoundStage == nil || *operator.FoundStage != 10002 ||
+		operator.StoppedStage == nil || *operator.StoppedStage != 9000 {
+		t.Fatalf("operator's grant = %+v", operator)
 	}
 }
 
@@ -704,6 +702,8 @@ func signerAPIErrorCodes(t *testing.T) []string {
 		ErrCodeRotatingWindowNotCurrent,
 		ErrCodeRekeyTargetNotValid,
 		ErrCodeLabelInUse,
+		ErrCodeKeyDeleteRefused,
+		ErrCodeDeletedArchiveFull,
 	}
 }
 

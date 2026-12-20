@@ -6,7 +6,9 @@ package aplane
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -173,6 +175,57 @@ func TestIntegrationLiveSignerEd25519Workflow(t *testing.T) {
 	waitForKeysetRevision(t, client, afterGenerate.KeysetRevision, "delete")
 
 	keys, err = client.ListKeys(true)
+	if err != nil {
+		t.Fatalf("list keys after delete: %v", err)
+	}
+	if hasKey(keys, address) {
+		t.Fatalf("deleted key %s was still returned by list keys", address)
+	}
+}
+
+// The signer deletes a key only over the connection that created it. A second
+// client with the same SSH key is another connection, and is refused.
+func TestIntegrationDeleteNeedsTheCreatingConnection(t *testing.T) {
+	creator := liveSignerClient(t)
+	defer creator.Close()
+	if strings.TrimSpace(os.Getenv("APLANE_SDK_SSH_HOST")) == "" {
+		t.Skip("needs APLANE_SDK_SSH_HOST: two clients of one tunnel share its connection")
+	}
+	other := liveSignerClient(t)
+	defer other.Close()
+
+	generated, err := creator.GenerateKey("native.ed25519", nil, "")
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	address := generated.Address
+	deleted := false
+	defer func() {
+		if !deleted {
+			if err := creator.DeleteKey(address); err != nil {
+				t.Logf("cleanup delete key %s failed: %v", address, err)
+			}
+		}
+	}()
+
+	err = other.DeleteKey(address)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden || apiErr.Code != ErrCodeKeyDeleteRefused {
+		t.Fatalf("delete over a second connection = %v, want %s", err, ErrCodeKeyDeleteRefused)
+	}
+	keys, err := creator.ListKeys(true)
+	if err != nil {
+		t.Fatalf("list keys after the refusal: %v", err)
+	}
+	if !hasKey(keys, address) {
+		t.Fatalf("key %s is gone after a refused deletion", address)
+	}
+
+	if err := creator.DeleteKey(address); err != nil {
+		t.Fatalf("delete over the creating connection: %v", err)
+	}
+	deleted = true
+	keys, err = creator.ListKeys(true)
 	if err != nil {
 		t.Fatalf("list keys after delete: %v", err)
 	}

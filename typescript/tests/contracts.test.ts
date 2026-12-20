@@ -8,6 +8,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
 import { SignerClient } from "../src/client.js";
+import { SignerError } from "../src/errors.js";
 import {
   COMPONENT_PATH_LISTED_REKEY,
   COMPONENT_PATH_SPEND,
@@ -26,8 +27,6 @@ import type {
   RotatingPrepareResponse,
   RotatingSignRequest,
   RotatingSignResponse,
-  RotatingRecoverRequest,
-  RotatingRecoverResponse,
 } from "../src/types.js";
 
 interface MockFetch {
@@ -287,7 +286,7 @@ describe("signer API contract fixtures", () => {
     const client = new SignerClient("http://localhost:11270");
     const status = await client.getStatus();
 
-    assert.equal(status.rotating?.length, 3);
+    assert.equal(status.rotating?.length, 4);
     assert.equal(status.rotating?.[0].classification, "unknown");
     assert.equal(status.rotating?.[0].cached_entries, 5120);
     assert.equal(status.rotating?.[0].preparation, "unresolved");
@@ -307,18 +306,30 @@ describe("signer API contract fixtures", () => {
     // Fields left out read as their zero values; the stage, a pointer in Go,
     // is left out.
     assert.deepEqual(status.rotating?.[2].recovery?.lookup, { outcome: "unavailable", probe: "", tx_id: "", round: 0 });
-    const recoverReq = fixture("rotating_recover_request.json") as RotatingRecoverRequest;
-    assert.equal(recoverReq.action, "start");
-    assert.equal(recoverReq.stage, 10000);
-    const recoverResp = fixture("rotating_recover_response.json") as RotatingRecoverResponse;
-    assert.equal(recoverResp.grant_id, 3);
-    assert.equal(recoverResp.recovery.active, true);
-    const cancelResp = fixture("rotating_recover_response_lookup.json") as RotatingRecoverResponse;
-    assert.equal(cancelResp.action, "cancel");
-    assert.equal(cancelResp.recovery.active, false);
-    assert.equal(cancelResp.recovery.lookup?.outcome, "candidate");
-    assert.equal(cancelResp.recovery.lookup?.stage, 418);
-    assert.equal(cancelResp.recovery.lookup?.probe, "already_cached");
+    const operator = status.rotating?.[3].recovery;
+    assert.equal(operator?.kind, "operator");
+    assert.equal(operator?.grant_id, 7);
+    assert.equal(operator?.hint, 10000);
+    assert.equal(operator?.found_stage, 10002);
+    assert.equal(operator?.stopped_stage, 9000);
+    assert.equal(operator?.lookup, undefined);
+  });
+
+  it("keeps the code and message of a refused deletion on a plain SignerError", async () => {
+    for (const [name, status, code] of [
+      ["error_response_key_delete_refused.json", 403, ErrorCodes.KeyDeleteRefused],
+      ["error_response_deleted_archive_full.json", 409, ErrorCodes.DeletedArchiveFull],
+    ] as const) {
+      const body = fixture(name);
+      mockFetch.mockResolvedValueOnce({ status, ok: false, json: async () => body });
+      await assert.rejects(new SignerClient("http://localhost:11270").deleteKey("ADDR"), (error: unknown) => {
+        assert.ok(error instanceof SignerError);
+        assert.equal(error.name, "SignerError");
+        assert.equal(error.code, code);
+        assert.equal(error.message, body.error);
+        return true;
+      });
+    }
   });
 
   it("reads a lookup stage or round beyond 2^53 from /status rather than refusing the answer", async () => {

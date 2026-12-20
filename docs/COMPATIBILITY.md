@@ -205,8 +205,39 @@ client never meets them, since the signer refuses it with HTTP 403 at those
 routes first. `contracts/signerapi` holds only the spender contract and still
 mirrors aplane's `test/contracts/signerapi` byte for byte; the agent routes'
 fixtures and error codes are in aplane's `test/contracts/agentapi` and are not
-copied here. Key generation and deletion are unchanged, and the signer's wire
-does not change.
+copied here. That change left key generation, key deletion and the signer's
+wire as they were.
+
+Two breaking changes came to the signer after it:
+
+- **A client deletes only the keys it created over the same connection.**
+  `DeleteKey`/`deleteKey`/`delete_key` keep their form, but the signer now
+  accepts only a key generated over the SSH connection that asks, while the key
+  has no policy or source tokens of its own. A client object holds one
+  connection, so one that generates and then deletes works as before. What no
+  longer works is deleting a key from another client object, another process or
+  after a reconnection, and deleting a generic LogicSig such as an HTLC that was
+  made again or restored since, or whose store changed its passphrase. The
+  operator deletes those, with `apadmin key delete`. Close the account out
+  before deleting, and delete before closing the client. Two error codes come
+  with it, each surfacing as the generic signer API error:
+  - `key_delete_refused` (HTTP 403; `ErrCodeKeyDeleteRefused`,
+    `ErrorCodes.KeyDeleteRefused`, `ERR_CODE_KEY_DELETE_REFUSED`): the key is
+    not this client's to delete, and the message says why.
+  - `deleted_archive_full` (HTTP 409; `ErrCodeDeletedArchiveFull`,
+    `ErrorCodes.DeletedArchiveFull`, `ERR_CODE_DELETED_ARCHIVE_FULL`): the
+    signer keeps the last part of its archive of deleted keys for the operator,
+    who makes room with `apadmin archive prune`. The key is not deleted.
+
+  An SDK from before this change reports both codes the same way, without the
+  constants. A signer from before it deletes any key a client names and never
+  sends them.
+- **Recovering a rotating account's stage is the operator's alone.** The signer
+  no longer serves `POST /admin/rotating/recover`; the operator runs
+  `apadmin rotate recover` on the signer's machine. No SDK had a call for it.
+  The wire types are removed, with no aliases: `RotatingRecoverRequest` and
+  `RotatingRecoverResponse` in all three SDKs. `/status` still reports how the
+  signer's search stands, and its types stay.
 
 Rotating accounts need a signer whose stage programs carry their stage
 number, added in aplane PR #285. After its version byte, every stage program
@@ -221,8 +252,7 @@ older SDK accepts the new programs. The rotating key records of `/keys`
 report the longer programs: XMSS 2,675 bytes with a worst opcode cost of
 95,859, and WOTS+C 2,497 bytes and 15,723.
 
-The rotating recovery status in `/status` and in the
-`/admin/rotating/recover` answer may carry `lookup`
+The rotating recovery status in `/status` may carry `lookup`
 (`RotatingStageLookupStatus` in all three SDKs): the chain lookup a recovery
 search began with, through the signer's Indexer. It needs the signer change
 in aplane PR #286. A signer without it does not report the field, and the

@@ -879,7 +879,19 @@ func (c *SignerClient) invalidateKeyCache() {
 // It is read all the same: an answer that is not an object is unreadable.
 type deleteKeyResponse struct{}
 
-// DeleteKey deletes a key from the signer.
+// DeleteKey deletes a temporary key: one this client generated over the
+// connection it still holds. The signer forgets which keys a connection
+// created when it closes, so delete before Close; a new client, even with the
+// same SSH key, cannot. The signer refuses with ErrCodeKeyDeleteRefused, an
+// *APIError, a key created over any other connection, one with a policy or
+// source tokens of its own, and a generic LogicSig such as an HTLC that was
+// made again or restored since. Those are the operator's to delete, with
+// `apadmin key delete`. ErrCodeDeletedArchiveFull means the operator must make
+// room first.
+//
+// Deleting moves no funds and the signer checks nothing on chain. Close the
+// account out first: what is left in it, or in an account rekeyed to it, cannot
+// be spent, and no command takes a deleted key back.
 func (c *SignerClient) DeleteKey(address string) error {
 	reqCtx, cancel := c.requestContext(context.Background(), mutationTimeout)
 	defer cancel()

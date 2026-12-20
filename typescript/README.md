@@ -494,7 +494,8 @@ arrives whole, because the connection fails while it is read, is a failed
 exchange instead, a `SignerUnavailableError`; at an approval-bearing request
 either one is an unknown outcome. `generateKey` refuses
 an answer without an address; `deleteKey` reads the signer's `{}` answer
-and refuses an empty body or one that is not a JSON object.
+and refuses an empty body or one that is not a JSON object. What `deleteKey` may
+delete is in [Delete A Key](../docs/USER_SDK_TYPESCRIPT.md#delete-a-key).
 A `/keys` answer listing an address in an alternate spelling (an Algorand
 address algosdk reads, but not its canonical form) is refused as a whole; any
 other address string, such as a witness key's Witness Key ID, is kept exactly
@@ -784,8 +785,8 @@ it is then signed like any rekeyed account. `sendPrepared` confirms the rekey
 on the chain first, so an ordinary key is never asked to sign for an account
 that is still rotating. `resolveAuthAddress` reports a rotating account's
 `authAddress` as the account itself and the chain's authorizer, the current
-stage, in `chainAuthAddress`. Recovery of an unknown stage is an operator
-action (`rotate recover` in apshell).
+stage, in `chainAuthAddress`. Recovery of an unknown stage is the
+operator's, with `apadmin rotate recover` on the signer's machine.
 
 ## Supported Key Types
 

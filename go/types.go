@@ -291,8 +291,8 @@ type RotatingAccountStatus struct {
 
 // RotatingRecoveryStatus reports a rotating account's stage recovery: the
 // active grant, why the last one stopped, and the per-unlock automatic
-// allowance. The SDK carries the wire shape only; recovery is an operator
-// action.
+// allowance. The SDK carries the wire shape only; recovery is the operator's,
+// with `apadmin rotate recover`.
 type RotatingRecoveryStatus struct {
 	Active               bool    `json:"active"`
 	Kind                 string  `json:"kind,omitempty"`
@@ -331,28 +331,6 @@ type RotatingStageLookupStatus struct {
 	// TxID and Round identify the spend that was read, when one was.
 	TxID  string `json:"tx_id,omitempty"`
 	Round uint64 `json:"round,omitempty"`
-}
-
-// RotatingRecoverRequest is the request payload for
-// POST /admin/rotating/recover: an operator's request to start ("start",
-// with an optional stage hint, window, stage budget and timeout) or cancel
-// ("cancel") a bounded search for a rotating account's live stage.
-type RotatingRecoverRequest struct {
-	Account        string  `json:"account"`
-	Action         string  `json:"action"`
-	Stage          *uint64 `json:"stage,omitempty"`
-	Window         uint64  `json:"window,omitempty"`
-	MaxStages      uint64  `json:"max_stages,omitempty"`
-	TimeoutSeconds int64   `json:"timeout_seconds,omitempty"`
-}
-
-// RotatingRecoverResponse is the response payload for
-// POST /admin/rotating/recover.
-type RotatingRecoverResponse struct {
-	Account  string                 `json:"account"`
-	Action   string                 `json:"action"`
-	GrantID  uint64                 `json:"grant_id,omitempty"`
-	Recovery RotatingRecoveryStatus `json:"recovery"`
 }
 
 // RequestMode describes the mutually exclusive mode selected by a SignRequest.

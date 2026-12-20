@@ -93,6 +93,15 @@ const (
 	// another aplane key on the node holds. A generation whose answer was
 	// lost may hold it, so list the keys before choosing another label.
 	ErrCodeLabelInUse = "label_in_use"
+	// ErrCodeKeyDeleteRefused (403): the key is not this client's to delete.
+	// It was not created over this connection, was written again since, or has
+	// a policy or source tokens of its own. The message says which; only an
+	// operator can delete it, with `apadmin key delete`.
+	ErrCodeKeyDeleteRefused = "key_delete_refused"
+	// ErrCodeDeletedArchiveFull (409, temporary): the signer's archive of
+	// deleted keys has no room left for a client's deletion until an operator
+	// makes some with `apadmin archive prune`. The key is still there.
+	ErrCodeDeletedArchiveFull = "deleted_archive_full"
 )
 
 // APIError preserves the HTTP status, stable wire error code, and message of
