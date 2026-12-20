@@ -1,0 +1,4 @@
+{
+  "error": "the signer's deleted archive has no room for a client's deletion; an operator can make room with `apadmin archive prune`",
+  "code": "deleted_archive_full"
+}

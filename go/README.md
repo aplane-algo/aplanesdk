@@ -455,7 +455,8 @@ error, never an empty answer. A field left out or `null`, at any depth, reads
 as its zero value; an unknown field is ignored. A refusal is always a
 non-2xx answer, so an `error` field in a 200 answer is ignored like any other
 unknown field. A key generation answer that names no address is refused, and
-`DeleteKey` reads the signer's `{}` answer.
+`DeleteKey` reads the signer's `{}` answer. What `DeleteKey` may delete is in
+[Delete A Key](../docs/USER_SDK_GO.md#delete-a-key).
 
 The three SDKs' JSON readers differ in known ways that a real signer never
 reaches:
@@ -663,8 +664,8 @@ A rotating account that was rekeyed to an ordinary key the signer holds has
 left rotation. The `Prepare*` helpers name that key as its `AuthAddress`, and
 it is then signed like any rekeyed account. `SendPrepared` confirms the rekey
 on the chain first, so an ordinary key is never asked to sign for an account
-that is still rotating. Recovery of an unknown stage is an
-operator action (`rotate recover` in apshell).
+that is still rotating. Recovery of an unknown stage is the
+operator's, with `apadmin rotate recover` on the signer's machine.
 
 #### `SendTransactions(ctx, algodClient, txns, opts) (*SendResult, error)`
 

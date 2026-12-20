@@ -4226,9 +4226,25 @@ export class SignerClient {
   }
 
   /**
-   * Delete a key from the signer.
+   * Delete a temporary key: one this client generated over the connection it
+   * still holds.
+   *
+   * The signer forgets which keys a connection created when it closes, so
+   * delete before close(); a new client, even with the same SSH key, cannot.
+   * It refuses a key created over any other connection, one with a policy or
+   * source tokens of its own, and a generic LogicSig such as an HTLC that was
+   * made again or restored since. Those are the operator's to delete, with
+   * `apadmin key delete`.
+   *
+   * Deleting moves no funds and the signer checks nothing on chain. Close the
+   * account out first: what is left in it, or in an account rekeyed to it,
+   * cannot be spent, and no command takes a deleted key back.
    *
    * @param address - Algorand address of the key to delete
+   * @throws KeyDeletionError when the signer holds no such key
+   * @throws SignerError with code ErrorCodes.KeyDeleteRefused for a key that
+   *   is not this client's to delete, or ErrorCodes.DeletedArchiveFull when the
+   *   operator must make room first
    */
   async deleteKey(address: string): Promise<void> {
     const response = await this.fetch(`/admin/keys?address=${encodeURIComponent(address)}`, {

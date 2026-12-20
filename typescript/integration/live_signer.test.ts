@@ -8,7 +8,8 @@ import * as path from "node:path";
 import YAML from "yaml";
 import algosdk from "algosdk";
 import { SignerClient } from "../src/client.js";
-import { SIGNING_FLOW_ROTATING1 } from "../src/types.js";
+import { SignerError } from "../src/errors.js";
+import { ErrorCodes, SIGNING_FLOW_ROTATING1 } from "../src/types.js";
 
 function integrationEnabled(): boolean {
   return process.env.APLANE_SDK_INTEGRATION === "1";
@@ -116,6 +117,51 @@ test(
         }
       }
       await client.close();
+    }
+  }
+);
+
+// The signer deletes a key only over the connection that created it. A second
+// client with the same SSH key is another connection, and is refused.
+test(
+  "integration: a key is deleted only over the connection that created it",
+  {
+    skip: !integrationEnabled()
+      ? "set APLANE_SDK_INTEGRATION=1"
+      : (process.env.APLANE_SDK_SSH_HOST || "").trim()
+        ? false
+        : "needs APLANE_SDK_SSH_HOST: two clients of one tunnel share its connection",
+  },
+  async () => {
+    const creator = await liveSignerClient();
+    let other: SignerClient | undefined;
+    let address = "";
+
+    try {
+      other = await liveSignerClient();
+      address = (await creator.generateKey("native.ed25519", {})).address;
+
+      await assert.rejects(other.deleteKey(address), (error: unknown) => {
+        assert.ok(error instanceof SignerError);
+        assert.equal(error.code, ErrorCodes.KeyDeleteRefused);
+        return true;
+      });
+      assert.ok((await creator.listKeys(true)).some((key) => key.address === address));
+
+      await creator.deleteKey(address);
+      const deleted = address;
+      address = "";
+      assert.ok((await creator.listKeys(true)).every((key) => key.address !== deleted));
+    } finally {
+      if (address) {
+        try {
+          await creator.deleteKey(address);
+        } catch {
+          // Best-effort cleanup; the primary failure above should remain visible.
+        }
+      }
+      await other?.close();
+      await creator.close();
     }
   }
 );

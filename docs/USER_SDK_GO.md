@@ -681,10 +681,10 @@ fails or the field is missing or out of range, signing falls back to a
 rotating account's view from the signer's last background pass
 (`RotatingAccountStatus`: observed authorizer, classification, cached stages
 and `Recovery`, whose `Lookup` is the chain lookup a recovery search began
-with); it is empty while locked or without rotating accounts. Stage
-recovery itself (`/admin/rotating/recover`) is an operator action run from
-apshell, so the SDK carries only its wire shapes (`RotatingRecoverRequest`,
-`RotatingRecoverResponse`).
+with); it is empty while locked or without rotating accounts. The signer
+searches for a stage it does not know on its own. Helping that search is the
+operator's, with `apadmin rotate recover` on the signer's machine; a client has
+no call for it.
 
 ### List Keys
 
@@ -783,7 +783,7 @@ This is the easiest way to discover:
   `aplane.witness-falcon1024.v1` and `aplane.witness-ed25519.v1` on a plain
   host. Each account names its own in `KeyInfo.CosignerComponentKeyType`
 
-### Generate And Delete A Key
+### Generate A Key
 
 ```go
 generated, err := client.GenerateKey("native.ed25519", nil, "payroll")
@@ -793,10 +793,6 @@ if err != nil {
 fmt.Println(generated.Address, generated.KeyType)
 for _, warning := range generated.Warnings {
 	fmt.Println("warning:", warning)
-}
-
-if err := client.DeleteKey(generated.Address); err != nil {
-	return err
 }
 ```
 
@@ -810,6 +806,47 @@ and `GeneratedBy`. A label is unique on the node: one another aplane key holds
 is refused with `ErrCodeLabelInUse` (HTTP 409). A generation whose answer was
 lost may hold it, so list the keys and look for it before choosing another
 label.
+
+### Delete A Key
+
+```go
+if err := client.DeleteKey(generated.Address); err != nil {
+	return err
+}
+```
+
+A client deletes only the temporary keys it created itself. The signer allows
+it only over the SSH connection that created the key, and only while the key
+has no policy or source tokens of its own. A client object holds one
+connection, from connecting until `Close` or a lost connection, and can delete
+what it created over it until then, however long that is. A new client is a new
+connection, even with the same SSH key: a process that generates a key and
+exits leaves it to the operator. Through an SSH tunnel of your own, the
+connection is the tunnel's.
+
+A generic LogicSig such as an HTLC has an address that follows from its
+parameters, so it can be made again at the same address. The client can delete
+it only while the signer holds the one this connection made: after it was made
+again or restored, or the store's passphrase changed, only the operator can.
+
+The signer refuses any other key with `ErrCodeKeyDeleteRefused`
+(HTTP 403), and the operator deletes it, with `apadmin key delete` on the
+signer's machine.
+
+Deleting a key moves no funds, and the signer does not read the chain to check.
+Before you delete one:
+
+1. Close the account out. What is left in it, or in an account rekeyed to it,
+   cannot be spent without the key.
+2. Make sure no cosigned account names it, if it is a witness key. The signer
+   does not know about that account, so nothing refuses the deletion.
+3. Do it before you disconnect. Afterwards only the operator can.
+
+No command takes a deleted key back: it stays in the signer's archive of
+deleted keys until the operator prunes it. The last part of that archive is the
+operator's: once only that is left, a client's deletion is refused with
+`ErrCodeDeletedArchiveFull` (HTTP 409) and the key stays, until the
+operator runs `apadmin archive prune`.
 
 ### Prepare A Generation
 
@@ -1473,6 +1510,12 @@ that is not a valid rekey target.
 means another aplane key on the node holds the label a generation or its
 preparation gave. A generation whose answer was lost may hold it, so list the
 keys before choosing another label.
+
+`aplane.ErrCodeKeyDeleteRefused` (`key_delete_refused`, HTTP 403, an
+`*aplane.APIError`) means the key is not this client's to delete, and
+`aplane.ErrCodeDeletedArchiveFull` (`deleted_archive_full`, HTTP 409, an
+`*aplane.APIError`) that the operator must prune the signer's archive of deleted
+keys first. See [Delete A Key](#delete-a-key).
 
 Example:
 

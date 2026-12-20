@@ -128,7 +128,10 @@ second focused test generates a protocol-native `native.falcon1024` key, signs a
 0-ALGO self-payment, verifies that the returned
 envelope contains a non-empty `f1` PQ signature, and deletes the key. Health,
 status, endpoint routing, and key inventory checks therefore run once rather
-than being duplicated for both authorization types.
+than being duplicated for both authorization types. A third test deletes a key
+over a second client, which the signer refuses, then over the one that created
+it. It needs `APLANE_SDK_SSH_HOST`, since two clients of one caller-owned tunnel
+share its connection, and is skipped without it.
 
 The live suites also send from a rotating account of each rotating family the
 signer has enabled (WOTS+C, XMSS and SLH-DSA), and skip a family it has not;

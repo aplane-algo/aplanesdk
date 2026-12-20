@@ -755,9 +755,9 @@ rotating account's view from the signer's last background pass
 (`RotatingAccountStatus`: observed authorizer, classification, cached stages
 and `RotatingRecoveryStatus`, whose `lookup`, a `RotatingStageLookupStatus`,
 is the chain lookup a recovery search began with); it is empty while locked
-or without rotating accounts. Stage recovery itself (`/admin/rotating/recover`) is an operator
-action run from apshell, so the SDK carries only its wire shapes
-(`RotatingRecoverRequest`, `RotatingRecoverResponse`).
+or without rotating accounts. The signer searches for a stage it does not know
+on its own. Helping that search is the operator's, with `apadmin rotate recover`
+on the signer's machine; a client has no call for it.
 
 ### List Keys
 
@@ -855,7 +855,7 @@ for warning in result.warnings:
     print("warning:", warning)
 ```
 
-This is an authenticated admin operation and requires an unlocked signer.
+This requires an unlocked signer.
 `result.warnings` is the signer's advice about the account it created, such as
 a deprecated key type or spends with no bounds or cosigner. The account exists
 either way.
@@ -884,10 +884,41 @@ choosing another label.
 ### Delete A Key
 
 ```python
-client.delete_key("ADDRESS_TO_DELETE")
+client.delete_key(result.address)
 ```
 
-This is also an authenticated admin operation and requires an unlocked signer.
+This requires an unlocked signer. A client deletes only the temporary keys it
+created itself. The signer allows it only over the SSH connection that created
+the key, and only while the key has no policy or source tokens of its own. A
+client object holds one connection, from connecting until `close()` or a lost
+connection, and can delete what it created over it until then, however long that
+is. A new client is a new connection, even with the same SSH key: a process that
+generates a key and exits leaves it to the operator. Through an SSH tunnel of
+your own, the connection is the tunnel's.
+
+A generic LogicSig such as an HTLC has an address that follows from its
+parameters, so it can be made again at the same address. The client can delete
+it only while the signer holds the one this connection made: after it was made
+again or restored, or the store's passphrase changed, only the operator can.
+
+The signer refuses any other key with `ERR_CODE_KEY_DELETE_REFUSED`
+(HTTP 403), and the operator deletes it, with `apadmin key delete` on the
+signer's machine.
+
+Deleting a key moves no funds, and the signer does not read the chain to check.
+Before you delete one:
+
+1. Close the account out. What is left in it, or in an account rekeyed to it,
+   cannot be spent without the key.
+2. Make sure no cosigned account names it, if it is a witness key. The signer
+   does not know about that account, so nothing refuses the deletion.
+3. Do it before you disconnect. Afterwards only the operator can.
+
+No command takes a deleted key back: it stays in the signer's archive of
+deleted keys until the operator prunes it. The last part of that archive is the
+operator's: once only that is left, a client's deletion is refused with
+`ERR_CODE_DELETED_ARCHIVE_FULL` (HTTP 409) and the key stays, until the
+operator runs `apadmin archive prune`.
 
 ### Prepare A Generation
 
@@ -1536,6 +1567,12 @@ is not a valid rekey target.
 means another aplane key on the node holds the label a generation or its
 preparation gave. A generation whose answer was lost may hold it, so list the
 keys before choosing another label.
+
+`ERR_CODE_KEY_DELETE_REFUSED` (`key_delete_refused`, HTTP 403, a plain
+`SignerError`) means the key is not this client's to delete, and
+`ERR_CODE_DELETED_ARCHIVE_FULL` (`deleted_archive_full`, HTTP 409, a plain
+`SignerError`) that the operator must prune the signer's archive of deleted keys
+first. See [Delete A Key](#delete-a-key).
 
 A submission you make yourself with algosdk raises algosdk's own errors.
 

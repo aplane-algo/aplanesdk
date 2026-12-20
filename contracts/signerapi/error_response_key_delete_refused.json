@@ -1,0 +1,4 @@
+{
+  "error": "this key was not created on this connection; an operator can delete it with `apadmin key delete`",
+  "code": "key_delete_refused"
+}

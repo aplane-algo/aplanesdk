@@ -35,6 +35,8 @@ from aplanesdk.signer import (
     ERR_CODE_ROTATING_WINDOW_NOT_CURRENT,
     ERR_CODE_REKEY_TARGET_NOT_VALID,
     ERR_CODE_LABEL_IN_USE,
+    ERR_CODE_KEY_DELETE_REFUSED,
+    ERR_CODE_DELETED_ARCHIVE_FULL,
     ERR_CODE_LOCKED,
     ERR_CODE_NOT_FOUND,
     ERR_CODE_UNAUTHORIZED,
@@ -44,8 +46,7 @@ from aplanesdk.signer import (
     RotatingPrepareResponse,
     RotatingSignRequest,
     RotatingSignResponse,
-    RotatingRecoverRequest,
-    RotatingRecoverResponse,
+    RotatingRecoveryStatus,
     RotatingStageLookupStatus,
     SignerClient,
     SignerError,
@@ -115,6 +116,8 @@ def sdk_error_codes() -> list[str]:
         ERR_CODE_ROTATING_WINDOW_NOT_CURRENT,
         ERR_CODE_REKEY_TARGET_NOT_VALID,
         ERR_CODE_LABEL_IN_USE,
+        ERR_CODE_KEY_DELETE_REFUSED,
+        ERR_CODE_DELETED_ARCHIVE_FULL,
     ]
 
 
@@ -298,8 +301,8 @@ def test_list_key_types_maps_creation_and_runtime_metadata():
 def test_status_rotating_fixture_round_trips():
     data = fixture("status_response_rotating.json")
     status = StatusResponse(**data)
-    assert len(status.rotating) == 3
-    unresolved, live, locating = status.rotating
+    assert len(status.rotating) == 4
+    unresolved, live, locating, operator = status.rotating
     assert unresolved.classification == "unknown"
     assert unresolved.cached_entries == 5120
     assert unresolved.preparation == "unresolved"
@@ -320,28 +323,42 @@ def test_status_rotating_fixture_round_trips():
     assert locating.preparation == "locating"
     assert locating.recovery is not None and locating.recovery.active is True
     assert locating.recovery.lookup == RotatingStageLookupStatus(outcome="unavailable")
-
-    recover_req = RotatingRecoverRequest(**fixture("rotating_recover_request.json"))
-    assert asdict(recover_req) == fixture("rotating_recover_request.json")
-    recover_resp = RotatingRecoverResponse(**fixture("rotating_recover_response.json"))
-    assert recover_resp.grant_id == 3
-    assert recover_resp.recovery.active is True
-    assert recover_resp.recovery.hint == 10000
-    assert recover_resp.recovery.lookup is None
-
-    data = fixture("rotating_recover_response_lookup.json")
-    cancel_resp = RotatingRecoverResponse(**data)
-    assert cancel_resp.action == "cancel" and cancel_resp.grant_id == 4
-    assert cancel_resp.recovery.active is False
-    assert cancel_resp.recovery.lookup == RotatingStageLookupStatus(
-        outcome="candidate",
-        stage=418,
-        probe="already_cached",
-        tx_id="SPENDTXID0000000000000000000000000000000000000000000",
-        round=123400,
+    assert operator.recovery == RotatingRecoveryStatus(
+        active=True,
+        kind="operator",
+        grant_id=7,
+        stages_charged=4,
+        max_stages=4096,
+        active_seconds=1,
+        hint=10000,
+        found_stage=10002,
+        stopped="found",
+        stopped_kind="operator",
+        stopped_grant_id=6,
+        stopped_stage=9000,
+        allowance_spent=0,
+        allowance_max=1024,
     )
     # Every field the fixture holds is read back.
-    assert asdict(cancel_resp.recovery.lookup) == data["recovery"]["lookup"]
+    assert asdict(unresolved.recovery.lookup) == data["rotating"][0]["recovery"]["lookup"]
+
+
+@pytest.mark.parametrize(
+    "name, status, code",
+    [
+        ("error_response_key_delete_refused.json", 403, ERR_CODE_KEY_DELETE_REFUSED),
+        ("error_response_deleted_archive_full.json", 409, ERR_CODE_DELETED_ARCHIVE_FULL),
+    ],
+)
+def test_delete_key_refusals_keep_their_code(name, status, code):
+    body = fixture(name)
+    client = make_client()
+    with patch.object(client.session, "delete", return_value=mock_response(status, body)):
+        with pytest.raises(SignerError) as excinfo:
+            client.delete_key("ADDR")
+    assert type(excinfo.value) is SignerError
+    assert excinfo.value.code == code
+    assert str(excinfo.value) == body["error"]
 
 
 def test_get_status_reads_the_rotating_lookup():
@@ -745,10 +762,3 @@ def test_status_tolerates_fields_from_a_newer_signer():
     assert entry.preparation == ""
     assert entry.recovery is not None
     assert entry.recovery.active is False
-
-    resp = RotatingRecoverResponse(
-        account="ROTATINGADDR",
-        action="start",
-        recovery={"active": True, "future_field": 1},
-    )
-    assert resp.recovery.active is True

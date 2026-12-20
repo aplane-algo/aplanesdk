@@ -14,7 +14,12 @@ from algosdk import encoding, kmd, transaction
 from algosdk.error import AlgodHTTPError
 from algosdk.v2client import algod
 
-from aplanesdk.signer import SignerClient, _verify_signed_transaction_matches_canonical
+from aplanesdk.signer import (
+    ERR_CODE_KEY_DELETE_REFUSED,
+    SignerClient,
+    SignerError,
+    _verify_signed_transaction_matches_canonical,
+)
 
 
 def _integration_enabled() -> bool:
@@ -113,6 +118,38 @@ def test_live_signer_ed25519_workflow():
             except Exception:
                 pass
         client.close()
+
+
+@pytest.mark.skipif(not _integration_enabled(), reason="set APLANE_SDK_INTEGRATION=1")
+def test_delete_needs_the_creating_connection():
+    """The signer deletes a key only over the connection that created it. A
+    second client with the same SSH key is another connection, and is refused."""
+    if not os.environ.get("APLANE_SDK_SSH_HOST", "").strip():
+        pytest.skip("needs APLANE_SDK_SSH_HOST: two clients of one tunnel share its connection")
+    creator = _live_signer_client()
+    other = None
+    address = ""
+    try:
+        other = _live_signer_client()
+        address = creator.generate_key("native.ed25519", {}).address
+
+        with pytest.raises(SignerError) as excinfo:
+            other.delete_key(address)
+        assert excinfo.value.code == ERR_CODE_KEY_DELETE_REFUSED
+        assert any(key.address == address for key in creator.list_keys(refresh=True))
+
+        creator.delete_key(address)
+        deleted, address = address, ""
+        assert all(key.address != deleted for key in creator.list_keys(refresh=True))
+    finally:
+        if address:
+            try:
+                creator.delete_key(address)
+            except Exception:
+                pass
+        if other is not None:
+            other.close()
+        creator.close()
 
 
 @pytest.mark.skipif(not _integration_enabled(), reason="set APLANE_SDK_INTEGRATION=1")

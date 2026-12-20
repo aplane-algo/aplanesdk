@@ -179,8 +179,6 @@ export type {
   RotatingAccountStatus,
   RotatingRecoveryStatus,
   RotatingStageLookupStatus,
-  RotatingRecoverRequest,
-  RotatingRecoverResponse,
   ComponentTargetKind,
   ComponentRequest,
   ComponentTarget,

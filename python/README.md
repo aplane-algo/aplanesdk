@@ -788,7 +788,8 @@ rekey on the chain first, so an ordinary key is never asked to sign for an
 account that is still rotating. `resolve_auth_address` returns the rotating
 account itself as the `auth_address` of an account that has rotated, and the
 stage address the chain reports as `chain_auth_address`. Recovery of an
-unknown stage is an operator action (`rotate recover` in apshell).
+unknown stage is the operator's, with `apadmin rotate recover` on the signer's
+machine.
 
 #### `close()`
 
@@ -1011,7 +1012,8 @@ the wrong type or out of range is an answer that could not be read:
 A refusal is always a non-2xx answer, so an `error` field in a 200 answer is
 ignored like any other unknown field. A key generation answer that names no
 address is refused ("missing address"), and `delete_key` reads the signer's
-`{}` answer. A non-200
+`{}` answer. What `delete_key` may delete is in
+[Delete A Key](../docs/USER_SDK_PYTHON.md#delete-a-key). A non-200
 body that is JSON but not an object carries no error code; its text is the
 message.
 

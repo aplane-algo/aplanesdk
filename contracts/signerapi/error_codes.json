@@ -16,6 +16,8 @@
     "rotating_stage_changed",
     "rotating_window_not_current",
     "rekey_target_not_valid",
-    "label_in_use"
+    "label_in_use",
+    "key_delete_refused",
+    "deleted_archive_full"
   ]
 }
