@@ -34,6 +34,8 @@ import {
   resolveClientEndpoint,
 } from "../src/config.js";
 import { preparedGroupToSignRequests } from "../src/prepared.js";
+import { installSigners } from "./fakeNetwork.js";
+import { CosignedUser, CosignerEndpoint, cosignedKey, cosignedPayment, group, witnessRecord } from "./fakeCosigned.js";
 import {
   authorize,
   fakeAccount,
@@ -400,22 +402,32 @@ describe("SignerClient", () => {
       assert.deepEqual(keys.map((key) => key.validRekeyTarget), [true, false, false, false]);
     });
 
-    it("reads bounds without max_fee as the tightest ceiling, and absent bounds as none", async () => {
+    it("reads an absent or null fee ceiling as none, never zero, and absent bounds as none", async () => {
+      const bounds = (extra: Record<string, unknown>) => ({ spend_effects: ["keyreg"], layer3_policy: "none", ...extra });
       mockFetch.mockResolvedValueOnce({
         status: 200,
         ok: true,
         json: async () => ({
           keys: [
-            { address: "ADDR1", key_type: "aplane.falcon1024.v1", host: { contract: "bounded2", bounds: {} } },
-            { address: "ADDR2", key_type: "aplane.falcon1024.v1", host: { contract: "plain1" } },
+            { address: "ADDR1", key_type: "aplane.falcon1024.v1", host: { contract: "bounded3", bounds: bounds({}) } },
+            { address: "ADDR2", key_type: "aplane.falcon1024.v1", host: { contract: "bounded3", bounds: bounds({ max_fee: null, keyreg_max_fee: null }) } },
+            { address: "ADDR3", key_type: "aplane.falcon1024.v1", host: { contract: "bounded3", bounds: bounds({ max_fee: 0, keyreg_max_fee: 2_010_000 }) } },
+            { address: "ADDR4", key_type: "aplane.falcon1024.v1", host: { contract: "bounded3", bounds: bounds({ keyreg_max_fee: 0 }) } },
+            { address: "ADDR5", key_type: "aplane.falcon1024.v1", host: { contract: "plain1" } },
           ],
         }),
       });
 
       const keys = await new SignerClient("http://localhost:11270").listKeys(true);
 
-      assert.equal(keys[0].host?.bounds?.maxFee, 0);
-      assert.equal(keys[1].host?.bounds, undefined);
+      const ceilings = keys.slice(0, 4).map((key) => [key.host?.bounds?.maxFee, key.host?.bounds?.keyregMaxFee]);
+      assert.deepEqual(ceilings, [
+        [undefined, undefined],
+        [undefined, undefined],
+        [0, 2_010_000],
+        [undefined, 0],
+      ]);
+      assert.equal(keys[4].host?.bounds, undefined);
     });
 
     it("throws AuthenticationError on 401", async () => {
@@ -4815,6 +4827,7 @@ describe("SignerClient", () => {
       ["/keys", () => client().listKeys(true), [
         "", "null", '{"keys":"x"}', '{"keys":[{"address":42}]}', '{"keys":[{"is_witness_key":"no"}]}',
         '{"keys":[{"host":{"bounds":{"max_fee":"1000"}}}]}',
+        '{"keys":[{"host":{"bounds":{"keyreg_max_fee":"1000"}}}]}', '{"keys":[{"host":{"bounds":{"keyreg_max_fee":-1}}}]}',
         '{"keys":[{"valid_rekey_target":"true"}]}', '{"keys":[{"valid_rekey_target":1}]}',
       ]],
       ["/keytypes", () => client().listKeyTypes(), [
@@ -5919,25 +5932,141 @@ describe("sign return format", () => {
 });
 
 describe("boundedFeeCeiling", () => {
-  const info = (contract: string, maxFee?: number): HostInfo => ({
+  const info = (contract: string, bounds?: { maxFee?: number; keyregMaxFee?: number }): HostInfo => ({
     contract,
     baseSignatureArgLayout: { count: 1, maxSizes: [1280] },
     rekey: "refused",
     runtimeArgs: [],
     derivedArgs: [],
     argumentLayout: [],
-    bounds: maxFee === undefined ? undefined : { spendEffects: [], maxFee, layer3Policy: "none" },
+    bounds: bounds === undefined ? undefined : { spendEffects: [], ...bounds, layer3Policy: "none" },
+  });
+  const maxFee = (value: number) => ({ field: "max_fee", maxFee: value });
+  const keyregMaxFee = (value: number) => ({ field: "keyreg_max_fee", maxFee: value });
+
+  it("follows the contract on bounded2 and plain1", () => {
+    assert.deepEqual(boundedFeeCeiling(info("bounded2", { maxFee: 10_000 }), "pay"), maxFee(10_000));
+    // bounded2 has one ceiling, on every type.
+    assert.deepEqual(boundedFeeCeiling(info("bounded2", { maxFee: 10_000 }), "keyreg"), maxFee(10_000));
+    // A ceiling of zero is a ceiling, not an absent one.
+    assert.deepEqual(boundedFeeCeiling(info("bounded2", { maxFee: 0 }), "pay"), maxFee(0));
+    assert.equal(boundedFeeCeiling(info("plain1"), "pay"), undefined);
+    assert.throws(() => boundedFeeCeiling(info("bounded2"), "pay"), /has no bounds/);
+    assert.throws(() => boundedFeeCeiling(info("bounded2", {}), "pay"), /has no max_fee/);
+    assert.throws(
+      () => boundedFeeCeiling(info("bounded2", { maxFee: 1000, keyregMaxFee: 1000 }), "pay"),
+      /has keyreg_max_fee, which a bounded2 host never has/,
+    );
+    assert.throws(() => boundedFeeCeiling(info("plain1", { maxFee: 0 }), "pay"), /never has/);
+    assert.throws(
+      () => boundedFeeCeiling(info("bounded4", { maxFee: 1 }), "pay"),
+      /host contract "bounded4" is not supported by this SDK; upgrade it/,
+    );
   });
 
-  it("follows the contract", () => {
-    assert.equal(boundedFeeCeiling(info("bounded2", 10_000)), 10_000);
-    // A ceiling of zero is a ceiling, not an absent one.
-    assert.equal(boundedFeeCeiling(info("bounded2", 0)), 0);
-    assert.equal(boundedFeeCeiling(info("plain1")), undefined);
-    assert.throws(() => boundedFeeCeiling(info("bounded2")), /has no bounds/);
-    assert.throws(() => boundedFeeCeiling(info("plain1", 0)), /never has/);
-    assert.throws(() => boundedFeeCeiling(info("bounded3", 1)), /not supported/);
+  it("takes keyreg_max_fee for a bounded3 key registration and max_fee for every other type", () => {
+    const cases: Array<[string, { maxFee?: number; keyregMaxFee?: number }, string, unknown]> = [
+      ["neither", {}, "pay", undefined],
+      ["neither", {}, "keyreg", undefined],
+      ["max_fee only", { maxFee: 1000 }, "pay", maxFee(1000)],
+      ["max_fee only", { maxFee: 1000 }, "keyreg", undefined],
+      ["keyreg_max_fee only", { keyregMaxFee: 2_010_000 }, "pay", undefined],
+      ["keyreg_max_fee only", { keyregMaxFee: 2_010_000 }, "keyreg", keyregMaxFee(2_010_000)],
+      ["both", { maxFee: 0, keyregMaxFee: 2_010_000 }, "pay", maxFee(0)],
+      ["both", { maxFee: 0, keyregMaxFee: 2_010_000 }, "keyreg", keyregMaxFee(2_010_000)],
+      ["both", { maxFee: 0, keyregMaxFee: 2_010_000 }, "axfer", maxFee(0)],
+      ["keyreg ceiling of zero", { keyregMaxFee: 0 }, "keyreg", keyregMaxFee(0)],
+    ];
+    for (const [name, bounds, type, want] of cases) {
+      assert.deepEqual(boundedFeeCeiling(info("bounded3", bounds), type), want, `${name}: ${type}`);
+    }
+    assert.throws(() => boundedFeeCeiling(info("bounded3"), "keyreg"), /has no bounds/);
   });
+});
+
+describe("a cosigned bounded3 account's fee ceilings", () => {
+  const SIGNER = "http://signer.test";
+  const COSIGNER = "http://cosigner.test";
+  const WITNESS = "a1".repeat(32);
+
+  /** A cosigned bounded3 account's /keys record with bounds. */
+  function bounded3Key(address: string, bounds: Record<string, unknown>): any {
+    const key: any = cosignedKey(address, WITNESS);
+    key.host.contract = "bounded3";
+    key.host.bounds = { spend_effects: ["pay", "keyreg"], layer3_policy: "none", ...bounds };
+    key.host.cosigner.required_on = ["spend"];
+    return key;
+  }
+
+  function keyreg(sender: string, fee: number): algosdk.Transaction {
+    return algosdk.makeKeyRegistrationTxnWithSuggestedParamsFromObject({
+      sender,
+      nonParticipation: true,
+      suggestedParams: {
+        fee, flatFee: true, minFee: 1000, firstValid: 1, lastValid: 100,
+        genesisID: "testnet-v1.0", genesisHash: new Uint8Array(32),
+      },
+    });
+  }
+
+  function payment(sender: string, fee: number): algosdk.Transaction {
+    const txn = cosignedPayment(sender);
+    txn.fee = BigInt(fee);
+    return txn;
+  }
+
+  async function sign(txn: algosdk.Transaction, bounds: Record<string, unknown>) {
+    const account = txn.sender.toString();
+    const user = new CosignedUser([bounded3Key(account, bounds)]);
+    const cosigner = new CosignerEndpoint("cosigner", [witnessRecord(WITNESS)]);
+    const restoreFetch = installSigners({ [SIGNER]: user.handle, [COSIGNER]: cosigner.handle });
+    try {
+      const result = await signPreparedCosignedGroup({
+        userClient: new SignerClient(SIGNER),
+        preparedGroup: group(txn),
+        cosignerResolver: async () => ({ client: new SignerClient(COSIGNER) }),
+      }).then(
+        (signed) => ({ signed, error: undefined }),
+        (error: unknown) => ({ signed: undefined, error }),
+      );
+      return { ...result, user, cosigner };
+    } finally {
+      restoreFetch();
+    }
+  }
+
+  const accepted: Array<[string, () => algosdk.Transaction, Record<string, unknown>]> = [
+    ["a key registration with no ceilings", () => keyreg(fakeAddress(61), 2_000_000), {}],
+    ["a key registration with max_fee only, over it", () => keyreg(fakeAddress(61), 2_000_000), { max_fee: 1000 }],
+    ["a key registration under keyreg_max_fee", () => keyreg(fakeAddress(61), 2_000_000), { max_fee: 1000, keyreg_max_fee: 2_010_000 }],
+    ["a payment with no ceilings", () => payment(fakeAddress(61), 5000), {}],
+    ["a payment with keyreg_max_fee only, over it", () => payment(fakeAddress(61), 5000), { keyreg_max_fee: 1000 }],
+    ["a payment at max_fee", () => payment(fakeAddress(61), 1000), { max_fee: 1000, keyreg_max_fee: 2_010_000 }],
+  ];
+  for (const [name, txn, bounds] of accepted) {
+    it(`signs ${name}`, async () => {
+      const { signed, error, user, cosigner } = await sign(txn(), bounds);
+      assert.equal(error, undefined, String(error));
+      assert.equal(signed?.signedGroup.length, 1);
+      assert.equal(user.paths.filter((path) => path === "/sign/component").length, 1, user.paths.join(", "));
+      assert.equal(cosigner.count("/sign/component"), 1);
+    });
+  }
+
+  const refused: Array<[string, () => algosdk.Transaction, Record<string, unknown>, RegExp]> = [
+    ["a key registration over keyreg_max_fee", () => keyreg(fakeAddress(61), 2_010_001), { keyreg_max_fee: 2_010_000 }, /fee 2010001 exceeds advertised keyreg_max_fee 2010000/],
+    ["a key registration over a keyreg_max_fee of zero", () => keyreg(fakeAddress(61), 1000), { max_fee: 5000, keyreg_max_fee: 0 }, /exceeds advertised keyreg_max_fee 0/],
+    ["a payment over max_fee", () => payment(fakeAddress(61), 1001), { max_fee: 1000, keyreg_max_fee: 2_010_000 }, /fee 1001 exceeds advertised max_fee 1000/],
+  ];
+  for (const [name, txn, bounds, want] of refused) {
+    it(`refuses ${name} before anything signs a component`, async () => {
+      const { error, user, cosigner } = await sign(txn(), bounds);
+      assert.ok(error instanceof SignerError, `error is ${String(error)}`);
+      assert.match((error as Error).message, want);
+      assert.deepEqual(user.approvalRequests(), [], user.paths.join(", "));
+      assert.equal(cosigner.count("/sign/component"), 0);
+    });
+  }
 });
 
 describe("resource dummy opcode cost", () => {

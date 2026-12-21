@@ -65,7 +65,7 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 	primaryTargets := make([]cosignedPrimarySignTarget, 0, len(prepared))
 	appCallInfo := make(map[int]*AppCallInfo, len(prepared))
 	targetResources := make(map[int]*LogicSigResourceUsage)
-	targetMaxFees := make(map[int]uint64)
+	targetMaxFees := make(map[int]hostFeeCeiling)
 	// One read of the signer's keys for the whole group, refreshed when its
 	// keyset revision has changed since the list was cached.
 	signerKeys, err := opts.UserClient.ListKeysIfKeysetChangedWithContext(ctx)
@@ -116,12 +116,12 @@ func signPreparedCosignedGroup(ctx context.Context, opts PreparedCosignedGroupOp
 				return nil, fmt.Errorf("prepared transaction %d: host cosigner required_on metadata is required", i)
 			}
 			requiredOn := slices.Clone(key.Host.Cosigner.RequiredOn)
-			maxFee, hasCeiling, err := boundedFeeCeiling(key.Host)
+			ceiling, hasCeiling, err := boundedFeeCeiling(key.Host, item.Transaction.Type)
 			if err != nil {
 				return nil, fmt.Errorf("prepared transaction %d: %w", i, err)
 			}
 			if hasCeiling {
-				targetMaxFees[i] = maxFee
+				targetMaxFees[i] = ceiling
 			}
 			maySkipCosigner := !cosignedPositionNeedsCosignedFlow(key, item.Transaction) ||
 				(!item.Transaction.RekeyTo.IsZero() && key.Host.RekeyList != nil)
@@ -438,36 +438,66 @@ func decodeCanonicalGroup(groupHex []string) ([]types.Transaction, error) {
 // Host contracts this SDK signs for.
 const (
 	HostContractBounded2 = "bounded2"
+	HostContractBounded3 = "bounded3"
 	HostContractPlain1   = "plain1"
 )
 
-// boundedFeeCeiling returns an account's on-chain fee ceiling. A bounded host
-// has one, in its bounds; a plain host has no bounds. A contract this SDK
-// doesn't know, or bounds on the wrong contract, fails closed.
-func boundedFeeCeiling(info *HostInfo) (uint64, bool, error) {
+// hostFeeCeiling is the on-chain fee ceiling on one transaction, with the name of
+// the bounds field it came from.
+type hostFeeCeiling struct {
+	field string
+	max   uint64
+}
+
+// boundedFeeCeiling returns the on-chain fee ceiling on a transaction of
+// txType from the account, and whether there is one. A bounded2 host caps
+// every transaction with max_fee, which it always has. A bounded3 host caps a
+// key registration with keyreg_max_fee and every other transaction with
+// max_fee; an absent one is no ceiling, never zero. A plain host has no
+// bounds. A contract this SDK doesn't know, or bounds that contradict the
+// contract, fail closed.
+func boundedFeeCeiling(info *HostInfo, txType types.TxType) (hostFeeCeiling, bool, error) {
 	switch info.Contract {
 	case HostContractBounded2:
 		if info.Bounds == nil {
-			return 0, false, fmt.Errorf("host contract %s has no bounds", info.Contract)
+			return hostFeeCeiling{}, false, fmt.Errorf("host contract %s has no bounds", info.Contract)
 		}
-		return info.Bounds.MaxFee, true, nil
+		if info.Bounds.MaxFee == nil {
+			return hostFeeCeiling{}, false, fmt.Errorf("host contract %s has no max_fee, which a bounded2 host always has", info.Contract)
+		}
+		if info.Bounds.KeyregMaxFee != nil {
+			return hostFeeCeiling{}, false, fmt.Errorf("host contract %s has keyreg_max_fee, which a bounded2 host never has", info.Contract)
+		}
+		return hostFeeCeiling{field: "max_fee", max: *info.Bounds.MaxFee}, true, nil
+	case HostContractBounded3:
+		if info.Bounds == nil {
+			return hostFeeCeiling{}, false, fmt.Errorf("host contract %s has no bounds", info.Contract)
+		}
+		field, ceiling := "max_fee", info.Bounds.MaxFee
+		if txType == types.KeyRegistrationTx {
+			field, ceiling = "keyreg_max_fee", info.Bounds.KeyregMaxFee
+		}
+		if ceiling == nil {
+			return hostFeeCeiling{}, false, nil
+		}
+		return hostFeeCeiling{field: field, max: *ceiling}, true, nil
 	case HostContractPlain1:
 		if info.Bounds != nil {
-			return 0, false, fmt.Errorf("host contract %s has bounds, which a plain host never has", info.Contract)
+			return hostFeeCeiling{}, false, fmt.Errorf("host contract %s has bounds, which a plain host never has", info.Contract)
 		}
-		return 0, false, nil
+		return hostFeeCeiling{}, false, nil
 	default:
-		return 0, false, fmt.Errorf("host contract %q is not supported by this SDK; upgrade it", info.Contract)
+		return hostFeeCeiling{}, false, fmt.Errorf("host contract %q is not supported by this SDK; upgrade it", info.Contract)
 	}
 }
 
-func validateBoundedTargetFees(planned []types.Transaction, maxFees map[int]uint64) error {
-	for index, maxFee := range maxFees {
+func validateBoundedTargetFees(planned []types.Transaction, ceilings map[int]hostFeeCeiling) error {
+	for index, ceiling := range ceilings {
 		if index < 0 || index >= len(planned) {
 			return fmt.Errorf("cosigned target index %d is outside planned group", index)
 		}
-		if fee := uint64(planned[index].Fee); fee > maxFee {
-			return fmt.Errorf("bounded target %d fee %d exceeds advertised max_fee %d", index, fee, maxFee)
+		if fee := uint64(planned[index].Fee); fee > ceiling.max {
+			return fmt.Errorf("bounded target %d fee %d exceeds advertised %s %d", index, fee, ceiling.field, ceiling.max)
 		}
 	}
 	return nil

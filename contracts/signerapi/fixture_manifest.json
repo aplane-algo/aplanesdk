@@ -23,6 +23,7 @@
     "group_sign_response_mutated.json",
     "health_response_ready.json",
     "keys_response_bounded.json",
+    "keys_response_bounded3.json",
     "keys_response_component.json",
     "keys_response_generic.json",
     "keys_response_plain_host.json",

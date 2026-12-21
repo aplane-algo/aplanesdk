@@ -779,12 +779,19 @@ type HostCosignerInfo struct {
 // plain host has none.
 type HostBoundsInfo struct {
 	SpendEffects []string `json:"spend_effects"`
-	MaxFee       uint64   `json:"max_fee"`
-	Layer3Policy string   `json:"layer3_policy"`
+	// MaxFee caps a transaction's fee: on bounded3, every transaction's but a
+	// key registration's. A bounded2 host always has it; on bounded3 nil is
+	// no ceiling. Zero is a ceiling of zero.
+	MaxFee *uint64 `json:"max_fee,omitempty"`
+	// KeyregMaxFee caps a bounded3 key registration's fee; nil is no ceiling.
+	// A bounded2 host never has it.
+	KeyregMaxFee *uint64 `json:"keyreg_max_fee,omitempty"`
+	Layer3Policy string  `json:"layer3_policy"`
 }
 
-// HostInfo is a host account's signing contract. Contract is "bounded2" for a
-// bounded host, which has Bounds, or "plain1" for a plain host, which has none.
+// HostInfo is a host account's signing contract. Contract is "bounded2" or
+// "bounded3" for a bounded host, which has Bounds, or "plain1" for a plain
+// host, which has none.
 type HostInfo struct {
 	Contract               string                 `json:"contract"`
 	BaseSignatureArgLayout HostSignatureArgLayout `json:"base_signature_arg_layout"`

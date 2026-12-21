@@ -12,9 +12,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
 const (
@@ -157,6 +160,7 @@ func TestGoSDKContractFixturesRoundTrip(t *testing.T) {
 		{"keys_response_component.json", assertSDKContractRoundTrip[KeysResponse]},
 		{"keys_response_plain_host.json", assertSDKContractRoundTrip[KeysResponse]},
 		{"keys_response_bounded.json", assertSDKContractRoundTrip[KeysResponse]},
+		{"keys_response_bounded3.json", assertSDKContractRoundTrip[KeysResponse]},
 		{"keys_response_rotating_wotsc.json", assertSDKContractRoundTrip[KeysResponse]},
 		{"keys_response_rotating_xmss.json", assertSDKContractRoundTrip[KeysResponse]},
 		{"rotating_prepare_request.json", assertSDKContractRoundTrip[RotatingPrepareRequest]},
@@ -226,6 +230,52 @@ func TestGoSDKComponentRequestFixtureValidates(t *testing.T) {
 	}
 }
 
+// A bounded3 account's two fee ceilings are each optional: an absent one
+// decodes as nil, never zero, and a zero one stays zero.
+func TestBounded3InventoryDecodesOptionalCeilings(t *testing.T) {
+	var response KeysResponse
+	readContractMetadata(t, "keys_response_bounded3.json", &response)
+	type ceilings struct {
+		maxFee, keyregMaxFee *uint64
+	}
+	want := map[string]ceilings{
+		"KEYREGADDR0000000000000000000000000000000000000000000000": {nil, new(uint64(2_010_000))},
+		"KEYREGFEESADDR000000000000000000000000000000000000000000": {new(uint64(0)), new(uint64(2_010_000))},
+		"KEYREGNOFEEADDR0000000000000000000000000000000000000000":  {nil, nil},
+		"KEYREGCOSIGNEDADDR00000000000000000000000000000000000000": {new(uint64(10_000)), nil},
+	}
+	if len(response.Keys) != len(want) {
+		t.Fatalf("bounded3 key count = %d, want %d", len(response.Keys), len(want))
+	}
+	for _, key := range response.Keys {
+		expected, ok := want[key.Address]
+		if !ok {
+			t.Fatalf("unexpected bounded3 key %s", key.Address)
+		}
+		if key.Host == nil || key.Host.Contract != HostContractBounded3 || key.Host.Bounds == nil ||
+			!slices.Contains(key.Host.Bounds.SpendEffects, "keyreg") {
+			t.Fatalf("%s host = %+v, want bounded3 bounds with keyreg", key.Address, key.Host)
+		}
+		if !equalOptionalUint64(key.Host.Bounds.MaxFee, expected.maxFee) ||
+			!equalOptionalUint64(key.Host.Bounds.KeyregMaxFee, expected.keyregMaxFee) {
+			t.Fatalf("%s ceilings = %v/%v, want %v/%v", key.Address,
+				key.Host.Bounds.MaxFee, key.Host.Bounds.KeyregMaxFee, expected.maxFee, expected.keyregMaxFee)
+		}
+	}
+	cosigned := response.Keys[3]
+	if cosigned.SigningFlow != SigningFlowCosigned2 || cosigned.Host.Cosigner == nil ||
+		!reflect.DeepEqual(cosigned.Host.Cosigner.RequiredOn, []string{ComponentPathSpend}) {
+		t.Fatalf("cosigned bounded3 key = %+v, want cosigned2 on spend", cosigned)
+	}
+	if _, has, err := boundedFeeCeiling(cosigned.Host, types.KeyRegistrationTx); err != nil || has {
+		t.Fatalf("cosigned bounded3 keyreg ceiling = %v, %v; want none", has, err)
+	}
+	if ceiling, has, err := boundedFeeCeiling(cosigned.Host, types.PaymentTx); err != nil || !has ||
+		ceiling != (hostFeeCeiling{field: "max_fee", max: 10_000}) {
+		t.Fatalf("cosigned bounded3 pay ceiling = %+v, %v, %v; want max_fee 10000", ceiling, has, err)
+	}
+}
+
 func TestBoundedInventoryUsesStructuredResources(t *testing.T) {
 	raw, err := os.ReadFile(sdkContractFixturePath(t, "keys_response_bounded.json"))
 	if err != nil {
@@ -248,7 +298,8 @@ func TestBoundedInventoryUsesStructuredResources(t *testing.T) {
 	if key.Host == nil {
 		t.Fatal("host is missing")
 	}
-	if key.Host.Bounds == nil || len(key.Host.Bounds.SpendEffects) != 3 || key.Host.Bounds.MaxFee != 10_000 ||
+	if key.Host.Bounds == nil || len(key.Host.Bounds.SpendEffects) != 3 || key.Host.Bounds.MaxFee == nil || *key.Host.Bounds.MaxFee != 10_000 ||
+		key.Host.Bounds.KeyregMaxFee != nil ||
 		key.Host.Bounds.Layer3Policy != "fixed_allowlist" || len(key.Host.ArgumentLayout) != 1 {
 		t.Fatalf("host = %+v, want bounds and static slots", key.Host)
 	}
