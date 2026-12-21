@@ -50,12 +50,12 @@ The SDKs read only the current signer wire and client file formats:
 - `endpoints.yaml` must declare `schema_version: 2`. `config.yaml` has no
   `schema_version`: like apshell, the SDKs refuse it as an unknown field.
 - `/keys` and `/keytypes` carry a host account's contract as `host`, where it
-  was `bounded_authorization`. `host.contract` is `bounded2` or `plain1`.
-  `spend_effects`, `max_fee` and `layer3_policy` are in `host.bounds`, which a
-  `bounded2` account has and a `plain1` account (a plain host, which has no fee
-  ceiling) doesn't; inside it `max_fee` is always present, and `0` is a ceiling
-  of zero, which is also what the SDKs read from bounds that arrive without
-  `max_fee`. The cosigned helpers refuse an account with any other contract, or
+  was `bounded_authorization`. `host.contract` is `bounded2`, `bounded3` or
+  `plain1`. `spend_effects`, the fee ceilings and `layer3_policy` are in
+  `host.bounds`, which a bounded account has and a `plain1` account (a plain
+  host, which has no fee ceiling) doesn't; on `bounded2` `max_fee` is always
+  present, and `0` is a ceiling of zero (see the `bounded3` note below for the
+  optional ceilings). The cosigned helpers refuse an account with any other contract, or
   with bounds that contradict its contract, before any request. The SDK types
   follow: `HostInfo` and `HostBoundsInfo`, with the other `Bounded*Info` types
   renamed `Host*`, and the key's field is `Host` (Go) or `host` (Python,
@@ -238,6 +238,35 @@ Two breaking changes came to the signer after it:
   The wire types are removed, with no aliases: `RotatingRecoverRequest` and
   `RotatingRecoverResponse` in all three SDKs. `/status` still reports how the
   signer's search stands, and its types stay.
+
+Bounded accounts that register keys need a signer with the aplane change that
+adds the `bounded3` host contract (`HostContractBounded3` in Go,
+`HOST_CONTRACT_BOUNDED3` in TypeScript and Python). A `bounded3` account's
+`host.bounds.spend_effects` always include `keyreg`, and it has two optional
+fee ceilings: `max_fee` caps every transaction but a key registration, and
+`keyreg_max_fee` caps a key registration. Either, both or neither may be
+present. An absent one is no ceiling, never `0`, which is a ceiling of zero.
+The cosigned helpers check each cosigned target's planned fee against the
+ceiling its transaction type takes before the cosigner is asked, and the
+refusal names that ceiling (`... exceeds advertised keyreg_max_fee 2010000`).
+A `bounded2` account still always has `max_fee`, which caps every transaction.
+Its bounds without `max_fee`, or with `keyreg_max_fee`, are now refused before
+any request as contradicting the contract, where the SDKs read a missing
+`max_fee` as `0`. An SDK from before this change refuses a `bounded3`
+account's cosigned transactions as an unknown contract; a signer from before
+it has no `bounded3` account. The bounds types change with it, a breaking
+change in all three SDKs: code that reads `max_fee` as a number must now
+handle its absence.
+
+- Go: `HostBoundsInfo.MaxFee` is `*uint64` (was `uint64`), and the new
+  `HostBoundsInfo.KeyregMaxFee` is `*uint64`; both are `nil` when absent and
+  omitted from JSON then (`omitempty`).
+- TypeScript: `HostBoundsInfo.maxFee` is optional (`maxFee?: number`, was
+  `maxFee: number`), and the new `keyregMaxFee?: number`; both are `undefined`
+  when absent or `null`.
+- Python: `HostBoundsInfo.max_fee` is `Optional[int]` (was `int`), and the new
+  `keyreg_max_fee: Optional[int] = None`; both are `None` when absent or
+  `null`.
 
 Rotating accounts need a signer whose stage programs carry their stage
 number, added in aplane PR #285. After its version byte, every stage program

@@ -7,7 +7,7 @@ import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
-import { SignerClient } from "../src/client.js";
+import { SignerClient, boundedFeeCeiling } from "../src/client.js";
 import { SignerError } from "../src/errors.js";
 import {
   COMPONENT_PATH_LISTED_REKEY,
@@ -698,6 +698,7 @@ describe("signer API contract fixtures", () => {
     assert.deepEqual(key.host?.bounds, {
       spendEffects: ["pay", "axfer", "asset_opt_in"],
       maxFee: 10000,
+      keyregMaxFee: undefined,
       layer3Policy: "fixed_allowlist",
     });
     assert.equal(key.host?.contract, "bounded2");
@@ -758,6 +759,32 @@ describe("signer API contract fixtures", () => {
       "aplane.witness-falcon1024.v1",
       "aplane.witness-ed25519.v1",
     ]);
+  });
+
+  it("projects bounded3 inventory, an absent fee ceiling as none", async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => fixture("keys_response_bounded3.json"),
+    });
+    const keys = await new SignerClient("http://localhost:11270").listKeys(true);
+    assert.deepEqual(
+      keys.map((key) => [key.address, key.host?.contract, key.host?.bounds?.maxFee, key.host?.bounds?.keyregMaxFee]),
+      [
+        ["KEYREGADDR0000000000000000000000000000000000000000000000", "bounded3", undefined, 2010000],
+        ["KEYREGFEESADDR000000000000000000000000000000000000000000", "bounded3", 0, 2010000],
+        ["KEYREGNOFEEADDR0000000000000000000000000000000000000000", "bounded3", undefined, undefined],
+        ["KEYREGCOSIGNEDADDR00000000000000000000000000000000000000", "bounded3", 10000, undefined],
+      ],
+    );
+    for (const key of keys) {
+      assert.ok(key.host?.bounds?.spendEffects.includes("keyreg"), key.address);
+    }
+    const cosigned = keys[3];
+    assert.equal(cosigned.signingFlow, "cosigned2");
+    assert.deepEqual(cosigned.host?.cosigner?.requiredOn, ["spend"]);
+    assert.equal(boundedFeeCeiling(cosigned.host!, "keyreg"), undefined);
+    assert.deepEqual(boundedFeeCeiling(cosigned.host!, "pay"), { field: "max_fee", maxFee: 10000 });
   });
 
   it("componentNeedsCosignerFor follows required_on", () => {

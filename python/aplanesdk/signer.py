@@ -58,7 +58,7 @@ import threading
 import time
 import weakref
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
-from typing import Optional, Dict, List, Any, Callable, Mapping, Sequence, cast
+from typing import Optional, Dict, List, Any, Callable, Mapping, Sequence, Tuple, cast
 from urllib.parse import urlparse
 
 from algosdk import abi, constants, encoding, transaction
@@ -140,9 +140,12 @@ AUTHORIZATION_KIND_LOGIC_SIG = "logic_sig"
 # a cosigner component comes from the account's host.cosigner.required_on.
 SIGNING_FLOW_COSIGNED2 = "cosigned2"
 
-# Host contracts this SDK signs for: a bounded host, with bounds and so a
-# fee ceiling, and a plain host, which has none.
+# Host contracts this SDK signs for: bounded hosts, which have bounds, and a
+# plain host, which has none. bounded2's max_fee caps every transaction;
+# bounded3, which can register keys, caps a key registration with
+# keyreg_max_fee and every other transaction with max_fee, each optional.
 HOST_CONTRACT_BOUNDED2 = "bounded2"
+HOST_CONTRACT_BOUNDED3 = "bounded3"
 HOST_CONTRACT_PLAIN1 = "plain1"
 # Rotating account choreography (/sign/rotating/prepare then
 # /sign/rotating/sign), in which the signer rekeys the account to a fresh
@@ -1158,7 +1161,12 @@ _HOST_SHAPE: Dict[str, Any] = {
             "paths": {"spend": "str", "spending_rekey": "str", "listed_rekey": "str"},
         },
     ),
-    "bounds": {"spend_effects": "strs", "max_fee": "uint64", "layer3_policy": "str"},
+    "bounds": {
+        "spend_effects": "strs",
+        "max_fee": ("ptr", "uint64"),
+        "keyreg_max_fee": ("ptr", "uint64"),
+        "layer3_policy": "str",
+    },
 }
 _KEY_INFO_SHAPE: Dict[str, Any] = {
     "address": "str",
@@ -1417,11 +1425,19 @@ class LogicSigResourceProfile:
 
 @dataclass
 class HostBoundsInfo:
-    """What a bounded host's program enforces on a spend."""
+    """What a bounded host's program enforces on a spend.
+
+    ``max_fee`` caps a transaction's fee: on bounded3, every transaction's but
+    a key registration's. A bounded2 host always has it; on bounded3 None is
+    no ceiling. ``keyreg_max_fee`` caps a bounded3 key registration's fee, None
+    for no ceiling; a bounded2 host never has it. 0 is a ceiling of zero, never
+    an absent one.
+    """
 
     spend_effects: List[str]
-    max_fee: int  # the fee ceiling; 0 is a ceiling of zero
+    max_fee: Optional[int]
     layer3_policy: str
+    keyreg_max_fee: Optional[int] = None
 
 
 @dataclass
@@ -3589,14 +3605,19 @@ def _parse_host(data: Any) -> Optional[HostInfo]:
         raise SignerError("invalid host: bounds must be an object")
     parsed_bounds: Optional[HostBoundsInfo] = None
     if bounds is not None:
-        max_fee = bounds.get("max_fee")
-        if max_fee is None:
-            max_fee = 0
-        if isinstance(max_fee, bool) or not isinstance(max_fee, int) or max_fee < 0:
-            raise SignerError("invalid host: bounds.max_fee must be a non-negative integer")
+        # An absent or null ceiling is none, never a ceiling of zero.
+        ceilings: Dict[str, Optional[int]] = {}
+        for name in ("max_fee", "keyreg_max_fee"):
+            ceiling = bounds.get(name)
+            if ceiling is not None and (
+                isinstance(ceiling, bool) or not isinstance(ceiling, int) or ceiling < 0
+            ):
+                raise SignerError(f"invalid host: bounds.{name} must be a non-negative integer")
+            ceilings[name] = ceiling
         parsed_bounds = HostBoundsInfo(
             spend_effects=list(bounds.get("spend_effects") or []),
-            max_fee=max_fee,
+            max_fee=ceilings["max_fee"],
+            keyreg_max_fee=ceilings["keyreg_max_fee"],
             layer3_policy=bounds.get("layer3_policy") or "",
         )
     layout = data.get("base_signature_arg_layout") or {}
@@ -9344,16 +9365,38 @@ def _decode_canonical_group(group_bytes_hex: List[str]) -> List[transaction.Tran
     return result
 
 
-def _bounded_fee_ceiling(info: HostInfo) -> Optional[int]:
-    """Return an account's on-chain fee ceiling, or None for a plain host.
+def _bounded_fee_ceiling(info: HostInfo, txn_type: str) -> Optional[Tuple[str, int]]:
+    """Return the on-chain fee ceiling on a transaction of txn_type from an
+    account, as the bounds field it came from and its value, or None for no
+    ceiling.
 
-    A bounded host has one, in its bounds; a plain host has no bounds; a
-    contract this SDK does not know fails closed.
+    A bounded2 host caps every transaction with max_fee, which it always has.
+    A bounded3 host caps a key registration with keyreg_max_fee and every
+    other transaction with max_fee; an absent one is no ceiling, never zero. A
+    plain host has no bounds. A contract this SDK does not know, or bounds that
+    contradict the contract, fail closed.
     """
     if info.contract == HOST_CONTRACT_BOUNDED2:
         if info.bounds is None:
             raise SignerError(f"host contract {info.contract} has no bounds")
-        return info.bounds.max_fee
+        if info.bounds.max_fee is None:
+            raise SignerError(
+                f"host contract {info.contract} has no max_fee, which a bounded2 host always has"
+            )
+        if info.bounds.keyreg_max_fee is not None:
+            raise SignerError(
+                f"host contract {info.contract} has keyreg_max_fee, "
+                "which a bounded2 host never has"
+            )
+        return ("max_fee", info.bounds.max_fee)
+    if info.contract == HOST_CONTRACT_BOUNDED3:
+        if info.bounds is None:
+            raise SignerError(f"host contract {info.contract} has no bounds")
+        if txn_type == constants.KEYREG_TXN:
+            name, ceiling = "keyreg_max_fee", info.bounds.keyreg_max_fee
+        else:
+            name, ceiling = "max_fee", info.bounds.max_fee
+        return None if ceiling is None else (name, ceiling)
     if info.contract == HOST_CONTRACT_PLAIN1:
         if info.bounds is not None:
             raise SignerError(
@@ -9367,17 +9410,17 @@ def _bounded_fee_ceiling(info: HostInfo) -> Optional[int]:
 
 def _validate_bounded_target_fees(
     planned: List[transaction.Transaction],
-    max_fees: Dict[int, int],
+    ceilings: Dict[int, Tuple[str, int]],
 ) -> None:
-    for index, max_fee in max_fees.items():
+    for index, (name, max_fee) in ceilings.items():
         if index < 0 or index >= len(planned):
             raise SignerError(f"cosigned target index {index} is outside planned group")
         if isinstance(max_fee, bool) or not isinstance(max_fee, int) or max_fee < 0:
-            raise SignerError(f"bounded target {index} has invalid advertised max_fee")
+            raise SignerError(f"bounded target {index} has invalid advertised {name}")
         fee = planned[index].fee
         if fee > max_fee:
             raise SignerError(
-                f"bounded target {index} fee {fee} exceeds advertised " f"max_fee {max_fee}"
+                f"bounded target {index} fee {fee} exceeds advertised {name} {max_fee}"
             )
 
 
@@ -9586,7 +9629,7 @@ def sign_prepared_cosigned_group(
     targets: List[Dict[str, Any]] = []
     primary_targets: List[Dict[str, Any]] = []
     target_resources: Dict[int, Optional[LogicSigResourceUsage]] = {}
-    target_max_fees: Dict[int, int] = {}
+    target_max_fees: Dict[int, Tuple[str, int]] = {}
     may_skip_cosigner: set = set()
     # One read of the signer's keys for the whole call, refreshed when the
     # signer's keyset revision has changed: the lookup the prepare helpers make.
@@ -9630,7 +9673,7 @@ def sign_prepared_cosigned_group(
                 raise ValueError(
                     f"prepared transaction {index}: host cosigner required_on metadata is required"
                 )
-            ceiling = _bounded_fee_ceiling(key.host)
+            ceiling = _bounded_fee_ceiling(key.host, item.transaction.type)
             if ceiling is not None:
                 target_max_fees[index] = ceiling
             # A target whose path is outside required_on, or a rekey of an

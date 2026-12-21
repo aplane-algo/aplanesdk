@@ -742,11 +742,15 @@ position is an error.
 `spending_key` lets the spending key rekey the account, and `refused` means the
 account refuses rekeys, except to an address on its rekey-to list when it has
 one. The SDK fails a rekey on a host key that has neither. `Host.Contract`
-is `bounded2` on a bounded host, or `plain1` on a plain host such as
+is `bounded2` or `bounded3` on a bounded host (`bounded3` is one whose spend
+effects include key registrations), or `plain1` on a plain host such as
 `aplane.falcon1024.v1`, which has no host rules: every transaction that doesn't
 rekey is a spend, closes included. `Host.Bounds` holds a bounded host's rules and is
-`nil` on a plain host. `Host.Bounds.MaxFee` is the fee ceiling, and zero is a ceiling of
-zero: read "no ceiling" from the absence of the bounds, never from the number.
+`nil` on a plain host. Its fee ceilings are pointers, `nil` when absent, and zero is a
+ceiling of zero: read "no ceiling" from a `nil`, never from the number.
+`Host.Bounds.MaxFee` caps every transaction on `bounded2`, which always has it. On
+`bounded3` it caps every transaction but a key registration, and
+`Host.Bounds.KeyregMaxFee` caps a key registration; either, both or neither may be set.
 
 ### Get One Key
 
@@ -1204,10 +1208,13 @@ listed rekey) directly through `/sign` (returning `SendResult.Flow == ""`) when 
 uses `cosigned2` for every transaction of an account with one in `required_on` (where a listed rekey under
 `plus_cosigned` still skips the cosigner once the signer's base component
 reports `path: "listed_rekey"`).
-It checks a planned fee against the account's ceiling only on `bounded2`: a
-`plain1` account has none. Before any request it refuses an account whose
-contract it doesn't know, a `bounded2` account without a ceiling, and a `plain1`
-account that advertises one.
+It checks each cosigned target's planned fee against the ceiling its transaction
+takes, before the cosigner is asked: `max_fee` on `bounded2`; on `bounded3`,
+`keyreg_max_fee` for a key registration and `max_fee` for any other type, with no
+check when that one is absent. A `plain1` account has none. The refusal names the
+ceiling exceeded (`exceeds advertised keyreg_max_fee 2010000`). Before any request
+it refuses an account whose contract it doesn't know, a `bounded2` account without
+`max_fee` or with `keyreg_max_fee`, and a `plain1` account that advertises bounds.
 `SignPreparedCosignedGroup` takes only groups with at least one position whose
 path needs `cosigned2` (groups with only uncosigned paths use `SendPrepared` or
 `/sign`); it discovers the flow from signer inventory and performs the
@@ -1390,7 +1397,7 @@ positions of one request. Zero means the signer may not raise any fee. When
 the raises add up to more than the ceiling, every sign, plan and simulate call
 through that client fails with an error and returns nothing, so nothing can be
 submitted or simulated.
-The per-account `max_fee` check in the cosigned flow still applies as well.
+The per-account fee ceiling check in the cosigned flow still applies as well.
 The refusal is a `*aplane.MaxFeeIncreaseError` carrying `Raised` and `Limit`;
 match it with `errors.As`, or with `errors.Is(err, aplane.ErrMaxFeeIncreaseExceeded)`.
 

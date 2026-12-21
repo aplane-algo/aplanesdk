@@ -65,6 +65,7 @@ import {
   ErrorCodes,
   SIGNING_FLOW_COSIGNED2,
   HOST_CONTRACT_BOUNDED2,
+  HOST_CONTRACT_BOUNDED3,
   HOST_CONTRACT_PLAIN1,
   SIGNING_FLOW_ROTATING1,
   COMPONENT_PATH_SPEND,
@@ -470,19 +471,19 @@ function decodeCanonicalGroup(groupBytesHex: string[]): Transaction[] {
 
 function validateBoundedTargetFees(
   planned: Transaction[],
-  maxFees: Map<number, number>,
+  ceilings: Map<number, BoundedFeeCeiling>,
 ): void {
-  for (const [index, maxFee] of maxFees) {
+  for (const [index, { field, maxFee }] of ceilings) {
     if (index < 0 || index >= planned.length) {
       throw new SignerError(`cosigned target index ${index} is outside planned group`);
     }
     const ceiling = wholeNumber(maxFee);
     if (ceiling === undefined || ceiling < 0n) {
-      throw new SignerError(`bounded target ${index} has invalid advertised max_fee`);
+      throw new SignerError(`bounded target ${index} has invalid advertised ${field}`);
     }
     if (planned[index].fee > ceiling) {
       throw new SignerError(
-        `bounded target ${index} fee ${planned[index].fee} exceeds advertised max_fee ${maxFee}`,
+        `bounded target ${index} fee ${planned[index].fee} exceeds advertised ${field} ${maxFee}`,
       );
     }
   }
@@ -625,7 +626,7 @@ export async function signPreparedCosignedGroup(
   const primaryTargets: CosignedPrimarySignTarget[] = [];
   const targetResources = new Map<number, LogicSigResourceUsage | undefined>();
   const targetKeys = new Map<number, KeyInfo>();
-  const targetMaxFees = new Map<number, number>();
+  const targetMaxFees = new Map<number, BoundedFeeCeiling>();
   // One read of the signer's keys for the whole call, refreshed when the
   // signer's keyset revision has changed: the lookup the prepare helpers make.
   const signerKeys = await options.userClient.listKeysIfKeysetChanged({ signal: options.signal });
@@ -674,7 +675,7 @@ export async function signPreparedCosignedGroup(
           `prepared transaction ${index}: host cosigner required_on metadata is required`,
         );
       }
-      const ceiling = boundedFeeCeiling(key.host);
+      const ceiling = boundedFeeCeiling(key.host, item.transaction.type);
       if (ceiling !== undefined) {
         targetMaxFees.set(index, ceiling);
       }
@@ -1130,17 +1131,48 @@ function mapRuntimeArg(raw: any): RuntimeArg {
   };
 }
 
+/** An on-chain fee ceiling, and the bounds field it came from. */
+export interface BoundedFeeCeiling {
+  field: "max_fee" | "keyreg_max_fee";
+  maxFee: number;
+}
+
 /**
- * An account's on-chain fee ceiling: a bounded host has one, in its bounds, a
- * plain host has no bounds, and a contract this SDK doesn't know fails closed.
+ * The on-chain fee ceiling on a transaction of txnType from an account, or
+ * undefined for none. A bounded2 host caps every transaction with max_fee,
+ * which it always has. A bounded3 host caps a key registration with
+ * keyreg_max_fee and every other transaction with max_fee; an absent one is no
+ * ceiling, never zero. A plain host has no bounds. A contract this SDK doesn't
+ * know, or bounds that contradict the contract, fail closed.
  */
-export function boundedFeeCeiling(info: HostInfo): number | undefined {
+export function boundedFeeCeiling(info: HostInfo, txnType: string): BoundedFeeCeiling | undefined {
   switch (info.contract) {
     case HOST_CONTRACT_BOUNDED2:
       if (info.bounds === undefined) {
         throw new SignerError(`host contract ${info.contract} has no bounds`);
       }
-      return info.bounds.maxFee;
+      if (info.bounds.maxFee === undefined) {
+        throw new SignerError(
+          `host contract ${info.contract} has no max_fee, which a bounded2 host always has`,
+        );
+      }
+      if (info.bounds.keyregMaxFee !== undefined) {
+        throw new SignerError(
+          `host contract ${info.contract} has keyreg_max_fee, which a bounded2 host never has`,
+        );
+      }
+      return { field: "max_fee", maxFee: info.bounds.maxFee };
+    case HOST_CONTRACT_BOUNDED3: {
+      if (info.bounds === undefined) {
+        throw new SignerError(`host contract ${info.contract} has no bounds`);
+      }
+      if (txnType === algosdk.TransactionType.keyreg) {
+        const maxFee = info.bounds.keyregMaxFee;
+        return maxFee === undefined ? undefined : { field: "keyreg_max_fee", maxFee };
+      }
+      const maxFee = info.bounds.maxFee;
+      return maxFee === undefined ? undefined : { field: "max_fee", maxFee };
+    }
     case HOST_CONTRACT_PLAIN1:
       if (info.bounds !== undefined) {
         throw new SignerError(
@@ -1215,12 +1247,13 @@ function mapHost(raw: any): HostInfo | undefined {
         listedRekey: slot.paths?.listed_rekey || "",
       },
     })),
-    // No bounds stays no bounds, never a ceiling of zero. Bounds that arrive
-    // without max_fee get the tightest ceiling.
+    // No bounds stays no bounds, and an absent ceiling stays absent: neither
+    // is ever read as a ceiling of zero.
     bounds: raw.bounds
       ? {
           spendEffects: raw.bounds.spend_effects || [],
-          maxFee: raw.bounds.max_fee ?? 0,
+          maxFee: raw.bounds.max_fee ?? undefined,
+          keyregMaxFee: raw.bounds.keyreg_max_fee ?? undefined,
           layer3Policy: raw.bounds.layer3_policy || "",
         }
       : undefined,

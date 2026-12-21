@@ -1121,7 +1121,7 @@ func cosignedSendFixtureFor(t *testing.T, fault string, primary bool, cosignerKe
 		},
 		CosignerComponentKeyType: cosignerKeyType,
 		Host: &HostInfo{
-			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000},
+			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))},
 			Cosigner: &HostCosignerInfo{ComponentKeyType: cosignerKeyType, PublicKeyHex: cosignerPublicKeyHex, RequiredOn: []string{ComponentPathSpend}},
 		},
 	}

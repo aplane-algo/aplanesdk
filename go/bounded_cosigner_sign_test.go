@@ -135,7 +135,7 @@ func TestSignPreparedCosignedGroupOneTarget(t *testing.T) {
 			},
 			CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
 			Host: &HostInfo{
-				Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000},
+				Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))},
 				Cosigner: &HostCosignerInfo{
 					ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb",
 					RequiredOn: []string{ComponentPathSpend},
@@ -152,7 +152,7 @@ func TestSignPreparedCosignedGroupOneTarget(t *testing.T) {
 		t.Fatalf("result = %+v", result)
 	}
 	componentCalls = 0
-	testHeldKeys[bounded].Host.Bounds.MaxFee = 999
+	testHeldKeys[bounded].Host.Bounds.MaxFee = new(uint64(999))
 	if _, err := signCosignedWithHeldKeys(options); err == nil ||
 		!strings.Contains(err.Error(), "exceeds advertised max_fee") {
 		t.Fatalf("SignPreparedCosignedGroup() error = %v, want max_fee rejection", err)
@@ -234,7 +234,7 @@ func TestSignPreparedCosignedGroupSkipsTheCosignerOnAListedRekey(t *testing.T) {
 		},
 		CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
 		Host: &HostInfo{
-			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "spending_key",
+			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))}, Rekey: "spending_key",
 			RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
 			Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpend, ComponentPathSpendingRekey}},
 		},
@@ -321,7 +321,7 @@ func TestSignPreparedCosignedGroupSkipsCosignerWhenPathIsOutsideRequiredOn(t *te
 		},
 		CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
 		Host: &HostInfo{
-			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "spending_key",
+			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))}, Rekey: "spending_key",
 			RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
 			Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpendingRekey}},
 		},
@@ -463,7 +463,7 @@ func TestSignPreparedCosignedGroupTreatsRekeyOnlySpendAsPrimaryPassthrough(t *te
 				CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
 				LogicSigResources:        &LogicSigResourceProfile{Spend: &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 3358, MaxOpcodeCost: 20000}},
 				Host: &HostInfo{
-					Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000},
+					Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))},
 					Cosigner: &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpend}},
 				},
 			}),
@@ -472,7 +472,7 @@ func TestSignPreparedCosignedGroupTreatsRekeyOnlySpendAsPrimaryPassthrough(t *te
 				CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
 				LogicSigResources:        &LogicSigResourceProfile{Spend: &LogicSigResourceUsage{ProgramBytes: 5240, ArgumentBytes: 1423, MaxOpcodeCost: 20000}},
 				Host: &HostInfo{
-					Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "spending_key",
+					Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))}, Rekey: "spending_key",
 					Cosigner: &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpendingRekey}},
 				},
 			}),
@@ -524,7 +524,7 @@ func TestSignPreparedCosignedGroupRefusesGroupWithNoCosignedPath(t *testing.T) {
 		{"lone Corridor listed rekey", NewPreparedGroup(held(PreparedTransaction{Transaction: &corridorRekey, AuthAddress: corridor}, &KeyInfo{
 			Address: corridor, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2,
 			Host: &HostInfo{
-				Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "refused",
+				Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))}, Rekey: "refused",
 				RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
 				Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpend}},
 			},
@@ -532,7 +532,7 @@ func TestSignPreparedCosignedGroupRefusesGroupWithNoCosignedPath(t *testing.T) {
 		{"lone rekey_only spend", NewPreparedGroup(held(PreparedTransaction{Transaction: &rekeyOnlySpend, AuthAddress: rekeyOnly}, &KeyInfo{
 			Address: rekeyOnly, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2,
 			Host: &HostInfo{
-				Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "spending_key",
+				Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))}, Rekey: "spending_key",
 				Cosigner: &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpendingRekey}},
 			},
 		}))},
@@ -711,7 +711,7 @@ func TestSignPreparedCosignedGroupSendsAHeldPrimaryAsTheSignersOwn(t *testing.T)
 						},
 						CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
 						Host: &HostInfo{
-							Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000},
+							Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))},
 							Cosigner: &HostCosignerInfo{
 								ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb",
 								RequiredOn: []string{ComponentPathSpend},
@@ -1174,25 +1174,49 @@ func TestRequestBoundedPrimaryPassthroughVerifiesTransactionIdentity(t *testing.
 
 func TestValidateBoundedTargetFees(t *testing.T) {
 	planned := []types.Transaction{{Header: types.Header{Fee: 2000}}}
-	if err := validateBoundedTargetFees(planned, map[int]uint64{0: 2000}); err != nil {
+	if err := validateBoundedTargetFees(planned, map[int]hostFeeCeiling{0: {field: "max_fee", max: 2000}}); err != nil {
 		t.Fatalf("fee at the ceiling: unexpected error %v", err)
 	}
-	if err := validateBoundedTargetFees(planned, map[int]uint64{0: 1999}); err == nil ||
-		!strings.Contains(err.Error(), "exceeds advertised max_fee") {
+	if err := validateBoundedTargetFees(planned, map[int]hostFeeCeiling{0: {field: "max_fee", max: 1999}}); err == nil ||
+		!strings.Contains(err.Error(), "fee 2000 exceeds advertised max_fee 1999") {
 		t.Fatalf("error = %v, want max_fee rejection", err)
+	}
+	if err := validateBoundedTargetFees(planned, map[int]hostFeeCeiling{0: {field: "keyreg_max_fee", max: 1999}}); err == nil ||
+		!strings.Contains(err.Error(), "fee 2000 exceeds advertised keyreg_max_fee 1999") {
+		t.Fatalf("error = %v, want keyreg_max_fee rejection", err)
 	}
 }
 
-// Bounds that arrive without max_fee get the tightest ceiling, and absent
-// bounds stay absent.
-func TestHostBoundsWithoutMaxFeeReadAsZero(t *testing.T) {
-	var bare, plain HostInfo
-	if err := json.Unmarshal([]byte(`{"contract":"bounded2","bounds":{}}`), &bare); err != nil {
-		t.Fatal(err)
+// An absent fee ceiling decodes as nil, never zero, a zero ceiling stays zero,
+// and neither is invented when the bounds are encoded again. Absent bounds
+// stay absent.
+func TestHostBoundsAbsentCeilingsStayAbsent(t *testing.T) {
+	for _, tc := range []struct {
+		raw          string
+		maxFee       *uint64
+		keyregMaxFee *uint64
+	}{
+		{`{"spend_effects":["pay","keyreg"],"layer3_policy":"none"}`, nil, nil},
+		{`{"spend_effects":["pay","keyreg"],"max_fee":0,"layer3_policy":"none"}`, new(uint64(0)), nil},
+		{`{"spend_effects":["pay","keyreg"],"keyreg_max_fee":0,"layer3_policy":"none"}`, nil, new(uint64(0))},
+		{`{"spend_effects":["pay","keyreg"],"max_fee":1000,"keyreg_max_fee":2010000,"layer3_policy":"none"}`, new(uint64(1000)), new(uint64(2_010_000))},
+	} {
+		var bounds HostBoundsInfo
+		if err := json.Unmarshal([]byte(tc.raw), &bounds); err != nil {
+			t.Fatal(err)
+		}
+		if !equalOptionalUint64(bounds.MaxFee, tc.maxFee) || !equalOptionalUint64(bounds.KeyregMaxFee, tc.keyregMaxFee) {
+			t.Fatalf("%s decoded max_fee %v, keyreg_max_fee %v", tc.raw, bounds.MaxFee, bounds.KeyregMaxFee)
+		}
+		encoded, err := json.Marshal(bounds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(encoded) != tc.raw {
+			t.Fatalf("bounds encoded as %s, want %s", encoded, tc.raw)
+		}
 	}
-	if ceiling, has, err := boundedFeeCeiling(&bare); err != nil || !has || ceiling != 0 {
-		t.Fatalf("bounds without max_fee: ceiling = %d, %v, %v, want 0, true", ceiling, has, err)
-	}
+	var plain HostInfo
 	if err := json.Unmarshal([]byte(`{"contract":"plain1"}`), &plain); err != nil {
 		t.Fatal(err)
 	}
@@ -1201,25 +1225,57 @@ func TestHostBoundsWithoutMaxFeeReadAsZero(t *testing.T) {
 	}
 }
 
-// A plain host has no fee ceiling; a bounded host must advertise one; a contract
-// this SDK doesn't know fails closed.
-func TestBoundedFeeCeilingFollowsTheContract(t *testing.T) {
+func equalOptionalUint64(a, b *uint64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// The ceiling on a transaction follows the contract and, on bounded3, the
+// transaction's type: a key registration takes keyreg_max_fee and every other
+// type max_fee, and an absent one is no ceiling. bounded2 must have max_fee
+// and never keyreg_max_fee; a plain host has no bounds; a contract this SDK
+// doesn't know fails closed.
+func TestBoundedFeeCeilingFollowsTheContractAndType(t *testing.T) {
+	bounded3 := func(maxFee, keyregMaxFee *uint64) HostInfo {
+		return HostInfo{Contract: HostContractBounded3, Bounds: &HostBoundsInfo{
+			SpendEffects: []string{"pay", "keyreg"}, MaxFee: maxFee, KeyregMaxFee: keyregMaxFee,
+		}}
+	}
 	for _, tc := range []struct {
 		name    string
 		info    HostInfo
-		ceiling uint64
+		txType  types.TxType
+		ceiling hostFeeCeiling
 		has     bool
 		err     string
 	}{
-		{"bounded host", HostInfo{Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 10_000}}, 10_000, true, ""},
-		{"bounded host with a ceiling of zero", HostInfo{Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 0}}, 0, true, ""},
-		{"bounded host without bounds", HostInfo{Contract: HostContractBounded2}, 0, false, "has no bounds"},
-		{"plain host", HostInfo{Contract: HostContractPlain1}, 0, false, ""},
-		{"plain host with bounds", HostInfo{Contract: HostContractPlain1, Bounds: &HostBoundsInfo{MaxFee: 0}}, 0, false, "never has"},
-		{"unknown contract", HostInfo{Contract: "bounded3", Bounds: &HostBoundsInfo{MaxFee: 1}}, 0, false, "not supported"},
+		{"bounded2 pay", HostInfo{Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(10_000))}}, types.PaymentTx, hostFeeCeiling{"max_fee", 10_000}, true, ""},
+		{"bounded2 keyreg takes max_fee", HostInfo{Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(10_000))}}, types.KeyRegistrationTx, hostFeeCeiling{"max_fee", 10_000}, true, ""},
+		{"bounded2 with a ceiling of zero", HostInfo{Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(0))}}, types.PaymentTx, hostFeeCeiling{"max_fee", 0}, true, ""},
+		{"bounded2 without bounds", HostInfo{Contract: HostContractBounded2}, types.PaymentTx, hostFeeCeiling{}, false, "has no bounds"},
+		{"bounded2 without max_fee", HostInfo{Contract: HostContractBounded2, Bounds: &HostBoundsInfo{}}, types.PaymentTx, hostFeeCeiling{}, false, "has no max_fee"},
+		{"bounded2 with keyreg_max_fee", HostInfo{Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000)), KeyregMaxFee: new(uint64(1000))}}, types.PaymentTx, hostFeeCeiling{}, false, "has keyreg_max_fee"},
+
+		{"bounded3 neither: pay", bounded3(nil, nil), types.PaymentTx, hostFeeCeiling{}, false, ""},
+		{"bounded3 neither: keyreg", bounded3(nil, nil), types.KeyRegistrationTx, hostFeeCeiling{}, false, ""},
+		{"bounded3 max_fee only: pay", bounded3(new(uint64(1000)), nil), types.PaymentTx, hostFeeCeiling{"max_fee", 1000}, true, ""},
+		{"bounded3 max_fee only: keyreg", bounded3(new(uint64(1000)), nil), types.KeyRegistrationTx, hostFeeCeiling{}, false, ""},
+		{"bounded3 keyreg_max_fee only: pay", bounded3(nil, new(uint64(2_010_000))), types.PaymentTx, hostFeeCeiling{}, false, ""},
+		{"bounded3 keyreg_max_fee only: keyreg", bounded3(nil, new(uint64(2_010_000))), types.KeyRegistrationTx, hostFeeCeiling{"keyreg_max_fee", 2_010_000}, true, ""},
+		{"bounded3 both: pay", bounded3(new(uint64(0)), new(uint64(2_010_000))), types.PaymentTx, hostFeeCeiling{"max_fee", 0}, true, ""},
+		{"bounded3 both: keyreg", bounded3(new(uint64(0)), new(uint64(2_010_000))), types.KeyRegistrationTx, hostFeeCeiling{"keyreg_max_fee", 2_010_000}, true, ""},
+		{"bounded3 both: axfer takes max_fee", bounded3(new(uint64(0)), new(uint64(2_010_000))), types.AssetTransferTx, hostFeeCeiling{"max_fee", 0}, true, ""},
+		{"bounded3 keyreg ceiling of zero", bounded3(nil, new(uint64(0))), types.KeyRegistrationTx, hostFeeCeiling{"keyreg_max_fee", 0}, true, ""},
+		{"bounded3 without bounds", HostInfo{Contract: HostContractBounded3}, types.KeyRegistrationTx, hostFeeCeiling{}, false, "has no bounds"},
+
+		{"plain host", HostInfo{Contract: HostContractPlain1}, types.PaymentTx, hostFeeCeiling{}, false, ""},
+		{"plain host with bounds", HostInfo{Contract: HostContractPlain1, Bounds: &HostBoundsInfo{MaxFee: new(uint64(0))}}, types.PaymentTx, hostFeeCeiling{}, false, "never has"},
+		{"unknown contract", HostInfo{Contract: "bounded4", Bounds: &HostBoundsInfo{MaxFee: new(uint64(1))}}, types.PaymentTx, hostFeeCeiling{}, false, "not supported by this SDK; upgrade it"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ceiling, has, err := boundedFeeCeiling(&tc.info)
+			ceiling, has, err := boundedFeeCeiling(&tc.info, tc.txType)
 			if tc.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.err) {
 					t.Fatalf("boundedFeeCeiling() error = %v, want %q", err, tc.err)
@@ -1227,10 +1283,156 @@ func TestBoundedFeeCeilingFollowsTheContract(t *testing.T) {
 				return
 			}
 			if err != nil || ceiling != tc.ceiling || has != tc.has {
-				t.Fatalf("boundedFeeCeiling() = %d, %v, %v", ceiling, has, err)
+				t.Fatalf("boundedFeeCeiling() = %+v, %v, %v; want %+v, %v", ceiling, has, err, tc.ceiling, tc.has)
 			}
 		})
 	}
+}
+
+// A cosigned bounded3 account signs a key registration under keyreg_max_fee
+// and a payment under max_fee, each with or without the other ceiling; a fee
+// over the ceiling its type takes is refused before anything is asked to sign
+// a component.
+func TestSignPreparedCosignedGroupBounded3CeilingFollowsTheType(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		keyreg       bool
+		fee          uint64
+		maxFee       *uint64
+		keyregMaxFee *uint64
+		err          string
+	}{
+		{"keyreg, no ceilings", true, 2_000_000, nil, nil, ""},
+		{"keyreg under keyreg_max_fee, max_fee below its fee", true, 2_000_000, new(uint64(1000)), new(uint64(2_010_000)), ""},
+		{"keyreg with max_fee only", true, 2_000_000, new(uint64(1000)), nil, ""},
+		{"keyreg over keyreg_max_fee", true, 2_010_001, nil, new(uint64(2_010_000)), "exceeds advertised keyreg_max_fee 2010000"},
+		{"keyreg over keyreg_max_fee of zero", true, 1000, new(uint64(5000)), new(uint64(0)), "exceeds advertised keyreg_max_fee 0"},
+		{"pay, no ceilings", false, 5000, nil, nil, ""},
+		{"pay with keyreg_max_fee only", false, 5000, nil, new(uint64(1000)), ""},
+		{"pay under max_fee", false, 1000, new(uint64(1000)), new(uint64(2_010_000)), ""},
+		{"pay over max_fee", false, 1001, new(uint64(1000)), new(uint64(2_010_000)), "exceeds advertised max_fee 1000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bounds := &HostBoundsInfo{SpendEffects: []string{"pay", "keyreg"}, MaxFee: tc.maxFee, KeyregMaxFee: tc.keyregMaxFee, Layer3Policy: "none"}
+			componentCalls, cosignerCalls, err := signBounded3CosignedTarget(t, tc.keyreg, tc.fee, bounds)
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("SignPreparedCosignedGroup() error = %v, want %q", err, tc.err)
+				}
+				if componentCalls != 0 || cosignerCalls != 0 {
+					t.Fatalf("component calls = %d, cosigner calls = %d; want none before the fee refusal", componentCalls, cosignerCalls)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("SignPreparedCosignedGroup() error = %v", err)
+			}
+			if componentCalls != 1 || cosignerCalls != 1 {
+				t.Fatalf("component calls = %d, cosigner calls = %d; want one each", componentCalls, cosignerCalls)
+			}
+		})
+	}
+}
+
+// signBounded3CosignedTarget signs one cosigned target from a bounded3
+// account with bounds, a key registration or a payment at fee, and counts the
+// base and cosigner component requests.
+func signBounded3CosignedTarget(t *testing.T, keyreg bool, fee uint64, bounds *HostBoundsInfo) (int, int, error) {
+	t.Helper()
+	bounded := sdkTestAddress(71)
+	receiver := sdkTestAddress(72)
+	componentCalls, cosignerCalls := 0, 0
+	userClient, userServer := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/status":
+			json.NewEncoder(w).Encode(StatusResponse{State: "unlocked", ApprovalWaitSeconds: 60})
+		case "/plan":
+			var req GroupSignRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Errorf("decode plan request: %v", err)
+				return
+			}
+			json.NewEncoder(w).Encode(PlanGroupResponse{Transactions: []string{req.Requests[0].TxnBytesHex}})
+		case "/sign/component":
+			componentCalls++
+			var req ComponentRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Errorf("decode bounded component request: %v", err)
+				return
+			}
+			json.NewEncoder(w).Encode(ComponentResponse{
+				RequestID: req.RequestID,
+				Components: []Component{{
+					TargetIndex: 0, Kind: ComponentTargetKindBase, AuthAddress: bounded,
+					LsigResources: testComponentResources(), BaseSignatures: []string{"base-sig"},
+					AssemblyReceipt: "receipt", SignatureScheme: "aplane.falcon1024.v1", Path: ComponentPathSpend,
+				}},
+			})
+		case "/sign/assemble":
+			var req AssemblyRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Errorf("decode bounded assembly request: %v", err)
+				return
+			}
+			json.NewEncoder(w).Encode(AssemblyResponse{RequestID: req.RequestID, SignedGroup: signedGroupFor(t, req.GroupBytesHex)})
+		default:
+			t.Errorf("unexpected user path %s", r.URL.Path)
+		}
+	})
+	defer userServer.Close()
+	cosignerClient, cosignerServer := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		cosignerCalls++
+		var req capturedComponentRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode cosigner component request: %v", err)
+			return
+		}
+		json.NewEncoder(w).Encode(ComponentResponse{
+			RequestID: req.RequestID,
+			Components: []Component{{Kind: ComponentTargetKindCosigner,
+				TargetIndex: 0, Signature: "cosigner-sig", SignatureScheme: KeyTypeWitnessFalcon1024,
+			}},
+		})
+	})
+	defer cosignerServer.Close()
+
+	var genesisHash types.Digest
+	sp := types.SuggestedParams{
+		Fee: types.MicroAlgos(fee), FirstRoundValid: 1, LastRoundValid: 100,
+		GenesisID: "testnet-v1.0", GenesisHash: genesisHash[:], FlatFee: true,
+	}
+	var txn types.Transaction
+	var err error
+	if keyreg {
+		txn, err = transaction.MakeKeyRegTxnWithStateProofKey(bounded, nil, sp, "", "", "", 0, 0, 0, true)
+	} else {
+		txn, err = transaction.MakePaymentTxn(bounded, receiver, 1000, nil, "", sp)
+	}
+	if err != nil {
+		t.Fatalf("make transaction: %v", err)
+	}
+	options := PreparedCosignedGroupOptions{
+		UserClient: userClient, CosignerClient: cosignerClient,
+		CosignerComponentKey: "COSIGNER_COMPONENT",
+		PreparedGroup: NewPreparedGroup(held(PreparedTransaction{
+			Transaction: &txn, AuthAddress: bounded, AppCallInfo: &AppCallInfo{Mode: "raw"},
+		}, &KeyInfo{
+			Address: bounded, KeyType: "aplane.falcon1024.v1", SigningFlow: SigningFlowCosigned2,
+			LogicSigResources: &LogicSigResourceProfile{
+				Spend: &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 3358, MaxOpcodeCost: 20000},
+			},
+			CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
+			Host: &HostInfo{
+				Contract: HostContractBounded3, Bounds: bounds,
+				Cosigner: &HostCosignerInfo{
+					ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb",
+					RequiredOn: []string{ComponentPathSpend},
+				},
+			},
+		})),
+	}
+	_, err = signCosignedWithHeldKeys(options)
+	return componentCalls, cosignerCalls, err
 }
 
 // A mixed group: a listed rekey (index 0), two spends that need the same
@@ -1619,7 +1821,7 @@ func TestSignPreparedCosignedGroupTargetsEveryTransactionOfACosignedSender(t *te
 			ListedRekey: &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 1583, MaxOpcodeCost: 20000},
 		},
 		Host: &HostInfo{
-			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "refused",
+			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))}, Rekey: "refused",
 			RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
 			Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpend}},
 		},
@@ -1744,7 +1946,7 @@ func TestSignPreparedCosignedGroupNeedsNoCosignerWhenNoTargetTakesOne(t *testing
 			ListedRekey:   &LogicSigResourceUsage{ProgramBytes: 5308, ArgumentBytes: 1583, MaxOpcodeCost: 20000},
 		},
 		Host: &HostInfo{
-			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "spending_key",
+			Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))}, Rekey: "spending_key",
 			RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
 			Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: "aabb", RequiredOn: []string{ComponentPathSpendingRekey}},
 		},

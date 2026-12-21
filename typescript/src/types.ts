@@ -15,8 +15,14 @@ import { SignerError } from "./errors.js";
  */
 export const SIGNING_FLOW_COSIGNED2 = "cosigned2";
 
-/** A bounded host's contract: it has bounds, and so a fee ceiling. */
+/** A bounded host's contract: it has bounds, and max_fee caps every transaction. */
 export const HOST_CONTRACT_BOUNDED2 = "bounded2";
+/**
+ * A bounded host's contract that can register keys: it has bounds, in which
+ * keyreg_max_fee caps a key registration and max_fee every other transaction,
+ * each optional.
+ */
+export const HOST_CONTRACT_BOUNDED3 = "bounded3";
 /** A plain host's contract: it has no bounds. */
 export const HOST_CONTRACT_PLAIN1 = "plain1";
 /**
@@ -157,8 +163,17 @@ export interface HostCosignerInfo {
 /** What a bounded host's program enforces on a spend. A plain host has none. */
 export interface HostBoundsInfo {
   spendEffects: string[];
-  /** The fee ceiling. Zero is a ceiling of zero, not an absent one. */
-  maxFee: number;
+  /**
+   * The fee ceiling on a transaction: on bounded3, on every transaction but a
+   * key registration. A bounded2 host always has it; on bounded3 undefined is
+   * no ceiling. Zero is a ceiling of zero, not an absent one.
+   */
+  maxFee?: number;
+  /**
+   * The fee ceiling on a bounded3 key registration; undefined is no ceiling.
+   * A bounded2 host never has it.
+   */
+  keyregMaxFee?: number;
   layer3Policy: string;
 }
 

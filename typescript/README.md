@@ -794,7 +794,7 @@ operator's, with `apadmin rotate recover` on the signer's machine.
 |----------|-------------|-------|
 | `native.ed25519` | Native Algorand keys | Standard signing |
 | `native.falcon1024` | Native post-quantum keys | Protocol-native Falcon-1024 signature (`PQsig`) |
-| `aplane.falcon1024.v1` | Post-quantum plain host | Enabled by default. With bounds (transfer kinds, a recipient list, or limits only) a `bounded2` account; without, `plain1`, with no host rules or fee ceiling. `cosigned2` signing flow with a cosigner, none without one |
+| `aplane.falcon1024.v1` | Post-quantum plain host | Enabled by default. With bounds (transfer kinds, a recipient list, or limits only) a `bounded2` account, or `bounded3` when the transfer kinds include key registrations; without, `plain1`, with no host rules or fee ceiling. `cosigned2` signing flow with a cosigner, none without one |
 | `aplane.ed25519.v1` | Ed25519 plain host | Library-visible; the same bounds and overlays as `aplane.falcon1024.v1`, and the spending key is classical |
 | `aplane.slhdsa128s.v1` | SLH-DSA-SHA2-128s plain host, deprecated | Deprecated for new accounts: use `aplane.slhdsa128s.v2`; existing accounts still sign. Hash-based post-quantum signature (FIPS 205, 7,856 bytes); the same bounds and overlays as `aplane.falcon1024.v1`. A plain spend is an 8-transaction group, so two fit in one group of 16 |
 | `aplane.leansphincs-beta.v1` | leanSPHINCS plain host, beta, deprecated | Deprecated for new accounts: use `aplane.leansphincs-beta.v2`; existing accounts still sign. Ethereum's Keccak-256 hash-based signature (7,740 bytes) on a pinned, not yet final parameter set; the same bounds, overlays and 8-transaction plain spend as `aplane.slhdsa128s.v1` |
@@ -895,8 +895,10 @@ the lost answer of a request the resolver made itself.
 
 ### Bounded Cosigner Accounts
 
-Corridor uses the bounded contract `bounded2`, and a cosigned plain host
-`plain1`, with the distinct `cosigned2` online signing flow, which carries spends and rekeys. A rekey to
+Corridor uses the bounded contract `bounded2`, a bounded account that registers keys
+`bounded3`, and a cosigned plain host
+`plain1`, with the distinct `cosigned2` online signing flow, which carries spends and rekeys
+(and, on `bounded3`, key registrations, each under the account's `keyreg_max_fee` when it has one). A rekey to
 an address on the account's rekey-to list needs no cosigner: the signer's base
 component names its `path`, and the helper skips the cosigner for it. The contract identifies the LogicSig
 rules; the flow identifies the user-first multi-endpoint choreography. The

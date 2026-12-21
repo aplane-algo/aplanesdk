@@ -183,7 +183,7 @@ func TestCosignedListedRekeyNeedsNoCosignerUpFront(t *testing.T) {
 					},
 					CosignerComponentKeyType: KeyTypeWitnessFalcon1024,
 					Host: &HostInfo{
-						Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: 1000}, Rekey: "spending_key",
+						Contract: HostContractBounded2, Bounds: &HostBoundsInfo{MaxFee: new(uint64(1000))}, Rekey: "spending_key",
 						RekeyList: &HostRekeyListInfo{Contract: "rekey_list1", Depth: 4},
 						Cosigner:  &HostCosignerInfo{ComponentKeyType: KeyTypeWitnessFalcon1024, PublicKeyHex: cosignerPublicKeyHex, RequiredOn: []string{ComponentPathSpend, ComponentPathSpendingRekey}},
 					},

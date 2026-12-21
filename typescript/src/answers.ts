@@ -362,7 +362,12 @@ const HOST: AnswerShape = {
       },
     },
     bounds: {
-      fields: { spend_effects: { list: "string" }, max_fee: "uint", layer3_policy: "string" },
+      fields: {
+        spend_effects: { list: "string" },
+        max_fee: { optional: "uint" },
+        keyreg_max_fee: { optional: "uint" },
+        layer3_policy: "string",
+      },
     },
   },
 };

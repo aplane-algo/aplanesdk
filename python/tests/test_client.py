@@ -45,6 +45,7 @@ from aplanesdk.signer import (
     HostBoundsInfo,
     HostInfo,
     HostRekeyListInfo,
+    HOST_CONTRACT_BOUNDED3,
     HostSignatureArgLayout,
     PreparedTransaction,
     PreparedGroup,
@@ -1736,7 +1737,10 @@ class TestSignPreparedCosignedGroup:
                 }, None)
 
         with pytest.raises(SignerError, match="exceeds advertised max_fee"):
-            _validate_bounded_target_fees(planned, {0: planned[0].fee - 1})
+            _validate_bounded_target_fees(planned, {0: ("max_fee", planned[0].fee - 1)})
+        with pytest.raises(SignerError, match="exceeds advertised keyreg_max_fee"):
+            _validate_bounded_target_fees(planned, {0: ("keyreg_max_fee", planned[0].fee - 1)})
+        _validate_bounded_target_fees(planned, {0: ("keyreg_max_fee", planned[0].fee)})
 
     def test_bounded_canonical_group_recomputes_group_id(self):
         import msgpack
@@ -2306,6 +2310,109 @@ class TestSignPreparedCosignedGroup:
                 prepared_group=prepared_group,
             )
         user.request_components.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("keyreg", "fee", "max_fee", "keyreg_max_fee", "error"),
+        [
+            (True, 2_000_000, None, None, None),
+            (True, 2_000_000, 1000, 2_010_000, None),
+            (True, 2_000_000, 1000, None, None),
+            (True, 2_010_001, None, 2_010_000, "fee 2010001 exceeds advertised keyreg_max_fee 2010000"),
+            (True, 1000, 5000, 0, "exceeds advertised keyreg_max_fee 0"),
+            (False, 5000, None, None, None),
+            (False, 5000, None, 1000, None),
+            (False, 1000, 1000, 2_010_000, None),
+            (False, 1001, 1000, 2_010_000, "fee 1001 exceeds advertised max_fee 1000"),
+        ],
+    )
+    def test_bounded3_ceiling_follows_the_transaction_type(
+        self, keyreg, fee, max_fee, keyreg_max_fee, error
+    ):
+        """A cosigned bounded3 account signs a key registration under
+        keyreg_max_fee and anything else under max_fee, each with or without the
+        other ceiling; a fee over the ceiling its type takes is refused before
+        anything is asked to sign a component."""
+        bounded = sdk_test_address(71)
+        user = make_client()
+        cosigner = make_client("http://cosigner:11270")
+        user.request_components = MagicMock(return_value=ComponentResponse(
+            request_id="base-id",
+            components=[{
+                "target_index": 0, "kind": COMPONENT_TARGET_KIND_BASE,
+                "auth_address": bounded, "base_signatures": ["base-sig"],
+                "lsig_resources": {"program_bytes": 1500, "argument_bytes": 1232, "max_opcode_cost": 20000},
+                "assembly_receipt": "receipt",
+                "signature_scheme": "aplane.falcon1024.v1", "path": "spend",
+            }],
+        ))
+        user.plan_requests = MagicMock(side_effect=lambda requests: {
+            "transactions": [requests[0]["txn_bytes_hex"]],
+        })
+        cosigner.request_components = MagicMock(return_value=component_response(
+            request_id="cosigner-id",
+            signatures=[component_signature(0, "cosigner-sig", KEY_TYPE_WITNESS_FALCON1024)],
+        ))
+        user.sign_requests = MagicMock(side_effect=AssertionError("a cosigned target must not go to /sign"))
+        params = transaction.SuggestedParams(
+            fee, 1, 100, base64.b64encode(bytes(32)).decode(), "testnet-v1.0", flat_fee=True,
+        )
+        if keyreg:
+            txn = transaction.KeyregOfflineTxn(bounded, params)
+        else:
+            txn = transaction.PaymentTxn(bounded, params, sdk_test_address(72), 1000)
+        logic_sig = transaction.LogicSigAccount(bytes.fromhex("033120320312"))
+        signed_hex = base64.b64decode(
+            algo_encoding.msgpack_encode(transaction.LogicSigTransaction(txn, logic_sig))
+        ).hex()
+        user.request_assemble = MagicMock(return_value=AssemblyResponse(
+            request_id="assembly-id", signed_group=[signed_hex],
+        ))
+        prepared_group = PreparedGroup([
+            held(PreparedTransaction(transaction=txn, auth_address=bounded), KeyInfo(
+                address=bounded,
+                key_type="aplane.falcon1024.v1",
+                signing_flow=SIGNING_FLOW_COSIGNED2,
+                cosigner_component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                logic_sig_resources=LogicSigResourceProfile(spend=LogicSigResourceUsage(5308, 3358, 20000)),
+                host=HostInfo(
+                    contract=HOST_CONTRACT_BOUNDED3,
+                    base_signature_arg_layout=HostSignatureArgLayout(count=1, max_sizes=[1280]),
+                    rekey="refused",
+                    runtime_args=[],
+                    derived_args=[],
+                    argument_layout=[],
+                    bounds=HostBoundsInfo(
+                        spend_effects=["pay", "keyreg"], max_fee=max_fee,
+                        keyreg_max_fee=keyreg_max_fee, layer3_policy="none",
+                    ),
+                    cosigner=HostCosignerInfo(
+                        contract="cosigner2",
+                        component_key_type=KEY_TYPE_WITNESS_FALCON1024,
+                        public_key_hex="aabb",
+                        required_on=["spend"],
+                    ),
+                ),
+            )),
+        ])
+
+        def sign():
+            return sign_prepared_cosigned_group(
+                user_client=user,
+                cosigner_client=cosigner,
+                cosigner_component_key="COSIGNER_COMPONENT",
+                prepared_group=prepared_group,
+            )
+
+        if error:
+            with pytest.raises(SignerError, match=error):
+                sign()
+            user.request_components.assert_not_called()
+            cosigner.request_components.assert_not_called()
+            return
+        result = sign()
+        assert result.signed_group == [bytes.fromhex(signed_hex)]
+        user.request_components.assert_called_once()
+        cosigner.request_components.assert_called_once()
 
     @pytest.mark.parametrize("reject_sign", [False, True])
     def test_prepared_bounded_cosigner_sends_held_primary_as_signers_own(self, reject_sign):
@@ -4950,7 +5057,8 @@ class TestApplyPrepFee:
         assert p.fee == 7 and p.flat_fee is False
 
 
-def _bounded_info(contract, max_fee):
+
+def _bounded_info(contract, max_fee=None, keyreg_max_fee=None, bounds=True):
     from aplanesdk.signer import HostBoundsInfo, HostInfo, HostSignatureArgLayout
 
     return HostInfo(
@@ -4961,48 +5069,76 @@ def _bounded_info(contract, max_fee):
         derived_args=[],
         argument_layout=[],
         bounds=(
-            None
-            if max_fee is None
-            else HostBoundsInfo(spend_effects=[], max_fee=max_fee, layer3_policy="none")
+            HostBoundsInfo(
+                spend_effects=[], max_fee=max_fee, keyreg_max_fee=keyreg_max_fee,
+                layer3_policy="none",
+            )
+            if bounds
+            else None
         ),
     )
 
 
 @pytest.mark.parametrize(
-    ("contract", "max_fee", "ceiling", "error"),
+    ("contract", "bounds", "max_fee", "keyreg_max_fee", "txn_type", "ceiling", "error"),
     [
-        ("bounded2", 10_000, 10_000, None),
-        ("bounded2", 0, 0, None),
-        ("bounded2", None, None, "has no bounds"),
-        ("plain1", None, None, None),
-        ("plain1", 0, None, "never has"),
-        ("bounded3", 1, None, "not supported"),
+        ("bounded2", True, 10_000, None, "pay", ("max_fee", 10_000), None),
+        # bounded2 has one ceiling, on every type.
+        ("bounded2", True, 10_000, None, "keyreg", ("max_fee", 10_000), None),
+        ("bounded2", True, 0, None, "pay", ("max_fee", 0), None),
+        ("bounded2", False, None, None, "pay", None, "has no bounds"),
+        ("bounded2", True, None, None, "pay", None, "has no max_fee"),
+        ("bounded2", True, 1000, 1000, "pay", None, "has keyreg_max_fee, which a bounded2 host never has"),
+        ("bounded3", True, None, None, "pay", None, None),
+        ("bounded3", True, None, None, "keyreg", None, None),
+        ("bounded3", True, 1000, None, "pay", ("max_fee", 1000), None),
+        ("bounded3", True, 1000, None, "keyreg", None, None),
+        ("bounded3", True, None, 2_010_000, "pay", None, None),
+        ("bounded3", True, None, 2_010_000, "keyreg", ("keyreg_max_fee", 2_010_000), None),
+        ("bounded3", True, 0, 2_010_000, "pay", ("max_fee", 0), None),
+        ("bounded3", True, 0, 2_010_000, "keyreg", ("keyreg_max_fee", 2_010_000), None),
+        ("bounded3", True, 0, 2_010_000, "axfer", ("max_fee", 0), None),
+        ("bounded3", True, None, 0, "keyreg", ("keyreg_max_fee", 0), None),
+        ("bounded3", False, None, None, "keyreg", None, "has no bounds"),
+        ("plain1", False, None, None, "pay", None, None),
+        ("plain1", True, 0, None, "pay", None, "never has"),
+        ("bounded4", True, 1, None, "pay", None, "not supported by this SDK; upgrade it"),
     ],
 )
-def test_bounded_fee_ceiling_follows_the_contract(contract, max_fee, ceiling, error):
+def test_bounded_fee_ceiling_follows_the_contract_and_type(
+    contract, bounds, max_fee, keyreg_max_fee, txn_type, ceiling, error
+):
     from aplanesdk.signer import _bounded_fee_ceiling
 
-    info = _bounded_info(contract, max_fee)
+    info = _bounded_info(contract, max_fee, keyreg_max_fee, bounds)
     if error:
         with pytest.raises(SignerError, match=error):
-            _bounded_fee_ceiling(info)
+            _bounded_fee_ceiling(info, txn_type)
     else:
-        assert _bounded_fee_ceiling(info) == ceiling
+        assert _bounded_fee_ceiling(info, txn_type) == ceiling
 
 
-def test_host_parses_absent_bounds_and_a_zero_ceiling():
+def test_host_parses_absent_bounds_and_ceilings_as_none():
     from aplanesdk.signer import _parse_host
 
     info = _parse_host({"contract": "plain1", "rekey": "refused"})
     assert info is not None and info.bounds is None
     zero = _parse_host({"contract": "bounded2", "bounds": {"spend_effects": ["pay"], "max_fee": 0}})
     assert zero is not None and zero.bounds is not None and zero.bounds.max_fee == 0
+    assert zero.bounds.keyreg_max_fee is None
     assert zero.bounds.spend_effects == ["pay"]
-    # Bounds that arrive without max_fee get the tightest ceiling.
-    bare = _parse_host({"contract": "bounded2", "bounds": {}})
-    assert bare is not None and bare.bounds is not None and bare.bounds.max_fee == 0
-    with pytest.raises(SignerError, match="non-negative integer"):
-        _parse_host({"contract": "bounded2", "bounds": {"max_fee": -1}})
+    # An absent or null ceiling is none, never a ceiling of zero.
+    for bare_bounds in ({}, {"max_fee": None, "keyreg_max_fee": None}):
+        bare = _parse_host({"contract": "bounded3", "bounds": bare_bounds})
+        assert bare is not None and bare.bounds is not None
+        assert bare.bounds.max_fee is None and bare.bounds.keyreg_max_fee is None
+    both = _parse_host({"contract": "bounded3", "bounds": {"max_fee": 0, "keyreg_max_fee": 2_010_000}})
+    assert both is not None and both.bounds is not None
+    assert (both.bounds.max_fee, both.bounds.keyreg_max_fee) == (0, 2_010_000)
+    for name in ("max_fee", "keyreg_max_fee"):
+        for bad in (-1, True, "1000"):
+            with pytest.raises(SignerError, match=f"bounds.{name} must be a non-negative integer"):
+                _parse_host({"contract": "bounded3", "bounds": {name: bad}})
     with pytest.raises(SignerError, match="must be an object"):
         _parse_host({"contract": "bounded2", "bounds": [1]})
 

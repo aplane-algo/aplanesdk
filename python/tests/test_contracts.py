@@ -664,6 +664,7 @@ def test_bounded_inventory_projects_layer3_policy():
     assert key.host.bounds.layer3_policy == "fixed_allowlist"
     assert key.host.bounds.spend_effects == ["pay", "axfer", "asset_opt_in"]
     assert key.host.bounds.max_fee == 10_000
+    assert key.host.bounds.keyreg_max_fee is None
     assert key.host.contract == "bounded2"
     assert key.host.rekey == "refused"
     assert [slot.source for slot in key.host.argument_layout] == [
@@ -719,6 +720,40 @@ def test_bounded_inventory_projects_layer3_policy():
         "aplane.witness-falcon1024.v1",
         "aplane.witness-ed25519.v1",
     ]
+
+
+def test_bounded3_inventory_reads_an_absent_ceiling_as_none():
+    from aplanesdk.signer import HOST_CONTRACT_BOUNDED3, _bounded_fee_ceiling
+
+    client = make_client()
+    with patch.object(
+        client.session,
+        "get",
+        return_value=mock_response(200, fixture("keys_response_bounded3.json")),
+    ):
+        keys = client.list_keys(refresh=True)
+    assert [
+        (key.address, key.host.bounds.max_fee, key.host.bounds.keyreg_max_fee) for key in keys
+    ] == [
+        ("KEYREGADDR0000000000000000000000000000000000000000000000", None, 2_010_000),
+        ("KEYREGFEESADDR000000000000000000000000000000000000000000", 0, 2_010_000),
+        ("KEYREGNOFEEADDR0000000000000000000000000000000000000000", None, None),
+        ("KEYREGCOSIGNEDADDR00000000000000000000000000000000000000", 10_000, None),
+    ]
+    for key in keys:
+        assert key.host.contract == HOST_CONTRACT_BOUNDED3
+        assert "keyreg" in key.host.bounds.spend_effects
+    # Projected back to the wire, an absent ceiling stays absent: no 0 is invented.
+    for key, wire in zip(keys, fixture("keys_response_bounded3.json")["keys"]):
+        projected = {
+            name: value for name, value in asdict(key.host.bounds).items() if value is not None
+        }
+        assert projected == wire["host"]["bounds"], key.address
+    cosigned = keys[3]
+    assert cosigned.signing_flow == "cosigned2"
+    assert cosigned.host.cosigner.required_on == ["spend"]
+    assert _bounded_fee_ceiling(cosigned.host, "keyreg") is None
+    assert _bounded_fee_ceiling(cosigned.host, "pay") == ("max_fee", 10_000)
 
 
 def test_component_needs_cosigner_for():
