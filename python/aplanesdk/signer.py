@@ -1107,7 +1107,6 @@ _ROTATING_ACCOUNT_STATUS_SHAPE: Dict[str, Any] = {
 _STATUS_RESPONSE_SHAPE: Dict[str, Any] = {
     "node_role": "str",
     "role": "str",
-    "agent_changes": "str",
     "build_version": "str",
     "state": "str",
     "signer_locked": "bool",
@@ -1484,8 +1483,7 @@ class KeyInfo:
     # label locates a key; only its address identifies it.
     label: str = ""
     # The principal ID that generated or imported the key, such as
-    # "agent:SHA256:...", "client:SHA256:..." or "system:product-admin". Empty
-    # for a key written before keys recorded it.
+    # "client:SHA256:..." or "system:product-admin". Empty for a key written before keys recorded it.
     generated_by: str = ""
 
 
@@ -1693,13 +1691,8 @@ class StatusResponse:
     build_version: str = ""
     approval_wait_seconds: int = 0
     node_role: str = ""
-    # The caller's role, the role its SSH key is enrolled in: "client" or
-    # "agent".
+    # The role the caller's SSH key is enrolled in: "client".
     role: str = ""
-    # How a change an enrolled agent files takes effect on this node:
-    # "review" (the operator approves each) or "direct". Empty when the
-    # signer does not report it.
-    agent_changes: str = ""
     warnings: List[str] = field(default_factory=list)
     # Informational lines that need no action, such as a rotating account's
     # release still in flight.
@@ -5570,7 +5563,6 @@ class SignerClient:
         status = StatusResponse(
             node_role=data["node_role"],
             role=data["role"],
-            agent_changes=data["agent_changes"],
             state=data["state"],
             signer_locked=data["signer_locked"],
             key_count=data["key_count"],
@@ -6779,7 +6771,6 @@ class SignerClient:
             parameters: Optional creation parameters (type-specific)
             label: Optional label recorded on the key, unique on the node: one
                 another aplane key holds is refused with ERR_CODE_LABEL_IN_USE.
-                An agent's generation must give one.
 
         Returns:
             GenerateResult with address, key_type, and parameters

@@ -231,7 +231,7 @@ def test_list_keys_maps_generic_lsig_metadata():
     assert [key.label for key in keys] == ["", "treasury-timelock", ""]
     assert [key.generated_by for key in keys] == [
         "system:product-admin",
-        "agent:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000",
+        "client:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000",
         "",
     ]
 
@@ -388,8 +388,7 @@ def test_status_fixture_maps_metadata():
     status = StatusResponse(**data)
 
     assert status.node_role == "signer"
-    assert status.role == "agent"
-    assert status.agent_changes == "review"
+    assert status.role == "client"
     assert status.build_version.startswith("v0.30.0 ")
     assert status.state == "unlocked"
     assert status.signer_locked is False
@@ -532,8 +531,7 @@ def test_get_status_maps_the_caller_role():
     with patch.object(client.session, "get", return_value=resp):
         status = client.get_status()
 
-    assert status.role == "agent"
-    assert status.agent_changes == "review"
+    assert status.role == "client"
 
 
 def test_generate_and_prepare_send_the_admin_generate_request_fixture():

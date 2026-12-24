@@ -725,11 +725,8 @@ locked signer is returned as status data. Use `keysetRevision` as a
 process-local signal to refresh `listKeys(true)` only when the loaded keyset
 changes. Do not treat it as durable across apsigner restarts.
 
-`role` is the caller's role, the role its SSH key is enrolled in: `client` or
-`agent`. See [Generate As An Agent](#generate-as-an-agent). `agentChanges` is
-the node's setting for how a change an enrolled agent files takes effect:
-`review` (the operator approves each) or `direct`. A setting, not policy, it
-is reported while the signer is locked too.
+`role` is the role the caller's SSH key is enrolled in, `client`. It is
+reported while the signer is locked too.
 
 The SDK also uses `approvalWaitSeconds` to size `/sign` deadlines. If discovery
 fails or the field is missing or out of range, signing falls back to 6
@@ -771,8 +768,8 @@ for (const key of keys) {
 - `label`: the label the key was given at generation, absent when it has none.
   A label locates a key; only its address identifies it.
 - `generatedBy`: the principal ID that generated or imported the key, such as
-  `agent:SHA256:...`, `client:SHA256:...` or `system:product-admin`; absent
-  for a key written before keys recorded it.
+  `client:SHA256:...` or `system:product-admin`; absent for a key written
+  before keys recorded it.
 
 `logicSigResources` publishes independent program-byte, argument-byte, and
 maximum-opcode-cost demand by authorization path. Non-bounded LogicSig keys
@@ -915,20 +912,6 @@ without one, and `warnings`. The host's cosigner names its key by
 only from the final program are absent. The preparation has no address, which
 depends on a spending key that does not exist yet, and grants nothing:
 `generateKey()` repeats every check.
-
-### Generate As An Agent
-
-The SDK is for spender clients: signing and account inventory. Agents work
-through apagent, which ships from the aplane repository, and the routes only an
-agent may call, such as the cosigner references and the policy reads, are not
-part of the SDK. A key enrolled in the agent role (`StatusResponse.role` is
-`agent`) still reaches `generateKey()` and `prepareGenerateKey()` here, under
-the agent rules.
-
-An agent's generation, and its preparation, must give a label, and names a
-cosigner only by Witness Key ID in the `cosigner` parameter: a
-`cosigner_public_key` parameter or a reference name is refused with a
-`SignerError` whose `code` is `ErrorCodes.BadRequest` (HTTP 400).
 
 ### Sign One Transaction
 

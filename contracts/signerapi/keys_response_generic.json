@@ -39,7 +39,7 @@
       ],
       "valid_rekey_target": false,
       "label": "treasury-timelock",
-      "generated_by": "agent:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000"
+      "generated_by": "client:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000"
     },
     {
       "address": "FALCON1024ADDR0000000000000000000000000000000000000000000",

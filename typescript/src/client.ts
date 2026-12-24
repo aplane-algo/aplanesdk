@@ -3076,7 +3076,6 @@ export class SignerClient {
     const status: StatusResponse = {
       nodeRole: data.node_role || undefined,
       role: data.role || undefined,
-      agentChanges: data.agent_changes || undefined,
       buildVersion: data.build_version || undefined,
       state: data.state,
       signerLocked: data.signer_locked,
@@ -4211,8 +4210,7 @@ export class SignerClient {
    * @param keyType - Type of key to generate (e.g., "native.ed25519", "aplane.falcon1024.v1")
    * @param parameters - Optional creation parameters (type-specific)
    * @param label - Optional label recorded on the key, unique on the node: one
-   *   another aplane key holds is refused with `ErrorCodes.LabelInUse`. An
-   *   agent's generation must give one.
+   *   another aplane key holds is refused with `ErrorCodes.LabelInUse`.
    * @returns GenerateResult with address, keyType, and parameters
    */
   async generateKey(

@@ -821,8 +821,7 @@ func (c *SignerClient) PrepareGenerateKey(keyType string, parameters map[string]
 
 // GenerateKey generates a new key on the signer. A non-empty label is
 // recorded on the key and must be unique on the node: one another aplane key
-// holds is refused with ErrCodeLabelInUse. An agent's generation must give
-// one.
+// holds is refused with ErrCodeLabelInUse.
 func (c *SignerClient) GenerateKey(keyType string, parameters map[string]string, label string) (*GenerateResult, error) {
 	genReq := generateRequest{KeyType: keyType, Parameters: parameters, Label: label}
 	jsonBody, err := json.Marshal(genReq)

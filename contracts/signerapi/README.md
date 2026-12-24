@@ -6,15 +6,15 @@ inventory. The external `aplane-algo/aplanesdk` repository mirrors this
 directory byte for byte for its SDK compatibility tests
 (`scripts/check-signerapi-contracts-sync.sh` diffs the whole directory).
 
-The agent-only routes are not part of the SDKs. Their fixtures live in
-`../agentapi/`, are tested in this repository only, and are never copied to the
+The deployment routes are not part of the SDKs. Their fixtures live in
+`../deployapi/`, are tested in this repository only, and are never copied to the
 SDK repository.
 
 `fixture_manifest.json` is the committed list of payload fixtures that each
 language should round-trip. `error_codes.json` and
 `error_code_classifications.json` pin the shared error codes, those any route
 may answer, and their semantic classification buckets for SDK error mapping.
-Codes only the agent routes answer are in `../agentapi/`. Every code constant in
+Codes only the deployment routes answer are in `../deployapi/`. Every code constant in
 `pkg/signerapi/error_codes.go` is in exactly one of the two sets. `SHA256SUMS`
 pins the complete directory contents except itself.
 

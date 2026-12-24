@@ -443,11 +443,8 @@ func TestGoSDKContractStatusMetadata(t *testing.T) {
 	if resp.NodeRole != "signer" {
 		t.Fatalf("NodeRole = %q, want signer", resp.NodeRole)
 	}
-	if resp.Role != "agent" {
-		t.Fatalf("Role = %q, want agent", resp.Role)
-	}
-	if resp.AgentChanges != "review" {
-		t.Fatalf("AgentChanges = %q, want review", resp.AgentChanges)
+	if resp.Role != "client" {
+		t.Fatalf("Role = %q, want client", resp.Role)
 	}
 	if !strings.Contains(resp.BuildVersion, "v0.30.0") {
 		t.Fatalf("BuildVersion = %q, want v0.30.0 fixture", resp.BuildVersion)
@@ -597,7 +594,7 @@ func TestGoSDKContractKeyLabelAndGeneratedBy(t *testing.T) {
 	readContractMetadata(t, "keys_response_generic.json", &generic)
 	want := []struct{ label, generatedBy string }{
 		{"", "system:product-admin"},
-		{"treasury-timelock", "agent:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000"},
+		{"treasury-timelock", "client:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000"},
 		{"", ""},
 	}
 	if len(generic.Keys) != len(want) {

@@ -296,7 +296,6 @@ export const STATUS_ANSWER: AnswerShape = {
   fields: {
     node_role: "string",
     role: "string",
-    agent_changes: "string",
     build_version: "string",
     state: "string",
     signer_locked: "bool",

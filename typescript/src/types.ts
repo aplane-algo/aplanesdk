@@ -243,7 +243,7 @@ export interface KeyInfo {
   label?: string;
   /**
    * The principal ID that generated or imported the key, such as
-   * "agent:SHA256:...", "client:SHA256:..." or "system:product-admin".
+   * "client:SHA256:..." or "system:product-admin".
    * Absent for a key written before keys recorded it.
    */
   generatedBy?: string;
@@ -455,13 +455,8 @@ export interface KeyTypeInfo {
 export interface StatusResponse {
   /** Signer node role, such as "signer" or "cosigner", when reported */
   nodeRole?: string;
-  /** The caller's role, the role its SSH key is enrolled in: "client" or "agent" */
+  /** The role the caller's SSH key is enrolled in: "client" */
   role?: string;
-  /**
-   * How a change an enrolled agent files takes effect on this node: "review"
-   * (the operator approves each) or "direct", when reported
-   */
-  agentChanges?: string;
   /** Signer build version, when reported */
   buildVersion?: string;
   /** Current lock state: "locked", "unlocked", or "unknown" */

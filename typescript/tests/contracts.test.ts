@@ -233,7 +233,7 @@ describe("signer API contract fixtures", () => {
     assert.deepEqual(keys.map((key) => key.label), [undefined, "treasury-timelock", undefined]);
     assert.deepEqual(keys.map((key) => key.generatedBy), [
       "system:product-admin",
-      "agent:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000",
+      "client:SHA256:EXAMPLEFINGERPRINT000000000000000000000000000",
       undefined,
     ]);
   });
@@ -362,8 +362,7 @@ describe("signer API contract fixtures", () => {
     const status = await client.getStatus();
 
     assert.equal(status.nodeRole, "signer");
-    assert.equal(status.role, "agent");
-    assert.equal(status.agentChanges, "review");
+    assert.equal(status.role, "client");
     assert.match(status.buildVersion || "", /^v0\.30\.0 /);
     assert.equal(status.state, "unlocked");
     assert.equal(status.signerLocked, false);
