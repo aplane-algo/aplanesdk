@@ -620,13 +620,8 @@ type HealthResponse struct {
 // StatusResponse is the response from the /status endpoint.
 type StatusResponse struct {
 	NodeRole string `json:"node_role,omitempty"`
-	// Role is the caller's role: the role its SSH key is enrolled in,
-	// "client" or "agent".
-	Role string `json:"role,omitempty"`
-	// AgentChanges is how a change an enrolled agent files takes effect on
-	// this node: "review" (the operator approves each) or "direct". Empty
-	// when the signer does not report it.
-	AgentChanges        string   `json:"agent_changes,omitempty"`
+	// Role is the role the caller's SSH key is enrolled in: "client".
+	Role                string   `json:"role,omitempty"`
 	BuildVersion        string   `json:"build_version"`
 	State               string   `json:"state"`
 	SignerLocked        bool     `json:"signer_locked"`
@@ -832,8 +827,8 @@ type KeyInfo struct {
 	// none. A label locates a key; only its address identifies it.
 	Label string `json:"label,omitempty"`
 	// GeneratedBy is the principal ID that generated or imported the key,
-	// such as "agent:SHA256:...", "client:SHA256:..." or
-	// "system:product-admin". Empty for a key written before keys recorded it.
+	// such as "client:SHA256:..." or "system:product-admin".
+	// Empty for a key written before keys recorded it.
 	GeneratedBy string `json:"generated_by,omitempty"`
 }
 

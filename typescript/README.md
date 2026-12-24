@@ -253,7 +253,7 @@ Returns list of `KeyInfo`:
   record it is the value the key recorded when it was created.
 - `label`: the label the key was given at generation, absent when it has none
 - `generatedBy`: the principal ID that generated or imported the key, such as
-  `agent:SHA256:...` or `system:product-admin`; absent when not recorded
+  `client:SHA256:...` or `system:product-admin`; absent when not recorded
 
 **Discovering required arguments for generic LogicSigs:**
 
